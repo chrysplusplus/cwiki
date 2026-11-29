@@ -924,7 +924,12 @@ local function parse_block_sequence(token_stream, dispatch_fn)
       state = BlockSequenceParserState.PostEntry
       return parser()
 
-    elseif state == BlockSequenceParserState then
+    elseif state == BlockSequenceParserState.ExpectEntry and token.type == TokenType.DocumentEnd then
+      token_stream:push(token)
+      state = BlockSequenceParserState.Finished
+      return sequence_node
+
+    elseif state == BlockSequenceParserState.ExpectEntry then
       error "Not implemented"
 
     elseif state == BlockSequenceParserState.PostEntry and token.type == TokenType.DocumentEnd then
@@ -945,9 +950,15 @@ local function parse_block_sequence(token_stream, dispatch_fn)
       return sequence_node
 
     elseif state == BlockSequenceParserState.PostEntry and token.type == TokenType.MapValue then
-      error "Not implemented"
+      local last_entry = table.remove(sequence_node.content)
+      dassert(last_entry.type == DocumentNode.Scalar)
+      local mapping_node, err = dispatch_fn(token, last_entry)
+      if err then return mapping_node, err end
+      table.insert(sequence_node.content, mapping_node)
+      state = BlockSequenceParserState.PostEntry
+      return parser()
 
-    elseif state == BlockSequenceParserState.PostEntry and indent < sequence_node.indent then
+    elseif state == BlockSequenceParserState.PostEntry and token.indent < sequence_node.indent then
       token_stream:push(token)
       state = BlockSequenceParserState.Finished
       return sequence_node
@@ -991,7 +1002,9 @@ local function parse_block_mapping(token_stream, initial_node, dispatch_fn)
 
   local set_last_value
   set_last_value = function (val)
-    mapping_node.content[#mapping_node.content].value = val
+    local last_node = mapping_node.content[#mapping_node.content]
+    val.indent = val.indent or last_node.key.indent
+    last_node.value = val
   end
 
   local parser
@@ -1011,11 +1024,20 @@ local function parse_block_mapping(token_stream, initial_node, dispatch_fn)
     elseif state == BlockMappingParserState.ExpectMapValueToken then
       return token, string.format("Expected mapping indicator '%s'", INDICATORS.MAP_VALUE)
 
-    elseif state == BlockMappingParserState.ExpectMappingValue and is_scalar_token(token) then
+    elseif state == BlockMappingParserState.ExpectMappingValue and is_scalar_token(token) and token.indent > mapping_node.indent then
       set_last_value {
         type = DocumentNode.Scalar,
         content = token.text,
         indent = token.indent,
+        _token = token,
+      }
+      state = BlockMappingParserState.PostValue
+      return parser()
+
+    elseif state == BlockMappingParserState.ExpectMappingValue and is_scalar_token(token) then
+      set_last_value {
+        type = DocumentNode.Scalar,
+        content = token.text,
         _token = token,
       }
       state = BlockMappingParserState.PostValue
@@ -1031,7 +1053,7 @@ local function parse_block_mapping(token_stream, initial_node, dispatch_fn)
       return token, "Expected a value for mapping"
 
     elseif state == BlockMappingParserState.ExpectMappingValue then
-      token_stream:push(token)
+      local token_or_node, err = dispatch_fn(token)
       if err then return token_or_node, err end
       set_last_value(token_or_node)
       state = BlockMappingParserState.PostValue
@@ -1042,7 +1064,7 @@ local function parse_block_mapping(token_stream, initial_node, dispatch_fn)
       state = BlockMappingParserState.Finished
       return mapping_node
 
-    elseif state == BlockMappingParserState.PostValue and is_scalar_token(token) and token.indent >= mapping_node.indent then
+    elseif state == BlockMappingParserState.PostValue and is_scalar_token(token) and token.indent == mapping_node.indent then
       table.insert(mapping_node.content, {
         type = DocumentNode.MappingEntry,
         key = {
@@ -1056,12 +1078,25 @@ local function parse_block_mapping(token_stream, initial_node, dispatch_fn)
       state = BlockMappingParserState.ExpectMapValueToken
       return parser()
 
-    elseif state == BlockMappingParserState.PostValue and is_scalar_token(token) and token.indent < mapping_node.indent then
+    elseif state == BlockMappingParserState.PostValue and token.indent < mapping_node.indent then
+      token_stream:push(token)
       state = BlockMappingParserState.Finished
       return mapping_node
 
-    else
-      error "Not implemented"
+    elseif state == BlockMappingParserState.PostValue and token.type == TokenType.MapValue then
+      local last_value = mapping_node.content[#mapping_node.content].value
+      if last_value.indent > mapping_node.indent and last_value.type == DocumentNode.Scalar then
+        local nested_mapping_node, err = dispatch_fn(token, last_value)
+        if err then return nested_mapping_node, err end
+        set_last_value(nested_mapping_node)
+        state = BlockMappingParserState.PostValue
+        return parser()
+      end
+
+      return token, "Unexpected token after mapping value"
+
+    elseif state == BlockMappingParserState.PostValue then
+      return token, "Unexpected token after mapping value"
     end
 
     if DEBUG then error "Unreachable" end
