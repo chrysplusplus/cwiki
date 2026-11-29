@@ -131,7 +131,6 @@ local function trim_trailing(s)
 end
 
 local TokenType = enum{
-  "BlockIndent",
   "DocumentEnd",
   "SingleQuote",
   "DoubleQuote",
@@ -157,7 +156,7 @@ local TokenType = enum{
 
 local TokeniserState = enum{
   "Finished",
-  "EmitBlockIndent",
+  "FindBlockIndent",
   "FindBlockTokenStart",
   "FindBlockUnescapedScalarEnd",
   "FindBlockEscapedScalarEnd",
@@ -185,10 +184,11 @@ local Tokeniser = {}
 function Tokeniser:new(s)
   local ret = {
     source = s,
-    state = TokeniserState.EmitBlockIndent,
+    state = TokeniserState.FindBlockIndent,
     index = 1,
     line = { nr = 1, index = 0 },
     acc = { text = "", nr = 1, col = 1 },
+    block_indent = 0,
     fold_indent = 0,
   }
   setmetatable(ret, {__index = self})
@@ -242,6 +242,7 @@ function Tokeniser:emit_token(type_, vars)
   local token = vars or {}
   token.type = type_
   token.text = token.text or ""
+  token.indent = token.indent or self.block_indent
   return token
 end
 
@@ -302,13 +303,14 @@ function Tokeniser:next()
   if self.state == TokeniserState.Finished then
     return nil
 
-  elseif self.state == TokeniserState.EmitBlockIndent then
+  elseif self.state == TokeniserState.FindBlockIndent then
     local ch = peek(self.source, self.index)
     local new_index = consume_indent(self.source, self.index)
     local indent = new_index - self.index
     self.index = new_index
+    self.block_indent = indent
     self:transition_state(TokeniserState.FindBlockTokenStart)
-    return self:emit_token(TokenType.BlockIndent, self:position_table{ indent = indent })
+    return self:next()
 
   elseif self.state == TokeniserState.FindBlockTokenStart then
     local ch = peek(self.source, self.index)
@@ -320,13 +322,13 @@ function Tokeniser:next()
     elseif ch == INDICATORS.EOL then
       self.index = self.index + 1
       self:newline()
-      self:transition_state(TokeniserState.EmitBlockIndent)
+      self:transition_state(TokeniserState.FindBlockIndent)
       return self:next()
 
     elseif ch == INDICATORS.COMMENT then
       self.index = consume_line(self.source, self.index)
       self:newline()
-      self:transition_state(TokeniserState.EmitBlockIndent)
+      self:transition_state(TokeniserState.FindBlockIndent)
       return self:next()
 
     elseif ch == INDICATORS.SINGLE_QUOTE then
@@ -869,11 +871,10 @@ local BlockSequenceParserState = enum {
   "PostEntry",
 }
 
-local function parse_block_sequence(token_stream, indent, dispatch_fn)
+local function parse_block_sequence(token_stream, dispatch_fn)
   local state = BlockSequenceParserState.FindIndent
   local token_stream = assert(token_stream)
   local dispatch_fn = dispatch_fn or function (...) return nil end
-  local indent = indent or 0
 
   local sequence_node = {
     type = DocumentNode.Sequence,
@@ -892,32 +893,27 @@ local function parse_block_sequence(token_stream, indent, dispatch_fn)
       return nil, "Nil token"
     end
 
-    if state == BlockSequenceParserState.FindIndent and token.type == TokenType.BlockIndent then
-      indent = token.indent
-      return parser()
-
-    elseif state == BlockSequenceParserState.FindIndent and token.type == TokenType.Seq then
-      sequence_node.indent = indent
+    if state == BlockSequenceParserState.FindIndent and token.type == TokenType.Seq then
+      sequence_node.indent = token.indent
       state = BlockSequenceParserState.FindChildIndent
       return parser()
 
     elseif state == BlockSequenceParserState.FindIndent then
       return token, "Unsupported token; you may be using the wrong parser type"
 
-    elseif state == BlockSequenceParserState.FindChildIndent  and token.type == TokenType.BlockIndent then
-      indent = token.indent
-      return parser()
-
     elseif state == BlockSequenceParserState.FindChildIndent then
-      if indent < sequence_node.indent then return token, "Sequence entries cannot be empty" end
-      if indent == sequence_node.indent then indent = token.col - 1 end
-      sequence_node.child_indent = indent
+      if token.indent < sequence_node.indent then return token, "Sequence entries cannot be empty" end
+      if token.indent == sequence_node.indent then
+        sequence_node.child_indent = token.col - 1
+      else
+        sequence_node.child_indent = token.indent
+      end
       token_stream:push(token)
       state = BlockSequenceParserState.ExpectEntry
       return parser()
 
     elseif state == BlockSequenceParserState.ExpectEntry and is_scalar_token(token) then
-      if indent == sequence_node.indent then indent = token.col - 1 end
+      local indent = (token.indent == sequence_node.indent) and (token.col - 1) or token.indent
       if indent ~= sequence_node.child_indent then return token, "Ambiguous indentation" end
       table.insert(sequence_node.content, {
         type = DocumentNode.Scalar,
@@ -931,25 +927,20 @@ local function parse_block_sequence(token_stream, indent, dispatch_fn)
     elseif state == BlockSequenceParserState then
       error "Not implemented"
 
-    elseif state == BlockSequenceParserState.PostEntry and token.type == TokenType.BlockIndent then
-      indent = token.indent
-      return parser()
-
     elseif state == BlockSequenceParserState.PostEntry and token.type == TokenType.DocumentEnd then
       token_stream:push(token)
       state = BlockSequenceParserState.Finished
       return sequence_node
 
-    elseif state == BlockSequenceParserState.PostEntry and token.type == TokenType.Seq and indent > sequence_node.indent then
+    elseif state == BlockSequenceParserState.PostEntry and token.type == TokenType.Seq and token.indent > sequence_node.indent then
       return token, "Bad indentation in sequence"
 
-    elseif state == BlockSequenceParserState.PostEntry and token.type == TokenType.Seq and indent == sequence_node.indent then
+    elseif state == BlockSequenceParserState.PostEntry and token.type == TokenType.Seq and token.indent == sequence_node.indent then
       state = BlockSequenceParserState.ExpectEntry
       return parser()
 
     elseif state == BlockSequenceParserState.PostEntry and token.type == TokenType.Seq then
       token_stream:push(token)
-      token_stream:push{ type = BlockIndent, indent = indent }
       state = BlockSequenceParserState.Finished
       return sequence_node
 
@@ -958,7 +949,6 @@ local function parse_block_sequence(token_stream, indent, dispatch_fn)
 
     elseif state == BlockSequenceParserState.PostEntry and indent < sequence_node.indent then
       token_stream:push(token)
-      token_stream:push{ type = TokenType.BlockIndent, indent = indent }
       state = BlockSequenceParserState.Finished
       return sequence_node
 
@@ -998,9 +988,9 @@ local function parse_block_mapping(token_stream, initial_node, dispatch_fn)
     },
     indent = initial_node.indent,
   }
-  local indent = initial_node.indent
 
-  local set_last_value = function (val)
+  local set_last_value
+  set_last_value = function (val)
     mapping_node.content[#mapping_node.content].value = val
   end
 
@@ -1021,15 +1011,11 @@ local function parse_block_mapping(token_stream, initial_node, dispatch_fn)
     elseif state == BlockMappingParserState.ExpectMapValueToken then
       return token, string.format("Expected mapping indicator '%s'", INDICATORS.MAP_VALUE)
 
-    elseif state == BlockMappingParserState.ExpectMappingValue and token.type == TokenType.BlockIndent then
-      indent = token.indent
-      return parser()
-
     elseif state == BlockMappingParserState.ExpectMappingValue and is_scalar_token(token) then
       set_last_value {
         type = DocumentNode.Scalar,
         content = token.text,
-        indent = indent,
+        indent = token.indent,
         _token = token,
       }
       state = BlockMappingParserState.PostValue
@@ -1046,14 +1032,9 @@ local function parse_block_mapping(token_stream, initial_node, dispatch_fn)
 
     elseif state == BlockMappingParserState.ExpectMappingValue then
       token_stream:push(token)
-      local token_or_node, err = dispatch_fn{ type = TokenType.BlockIndent, indent = indent }
       if err then return token_or_node, err end
       set_last_value(token_or_node)
       state = BlockMappingParserState.PostValue
-      return parser()
-
-    elseif state == BlockMappingParserState.PostValue and token.type == TokenType.BlockIndent then
-      indent = token.indent
       return parser()
 
     elseif state == BlockMappingParserState.PostValue and token.type == TokenType.DocumentEnd then
@@ -1061,21 +1042,21 @@ local function parse_block_mapping(token_stream, initial_node, dispatch_fn)
       state = BlockMappingParserState.Finished
       return mapping_node
 
-    elseif state == BlockMappingParserState.PostValue and is_scalar_token(token) and indent >= mapping_node.indent then
+    elseif state == BlockMappingParserState.PostValue and is_scalar_token(token) and token.indent >= mapping_node.indent then
       table.insert(mapping_node.content, {
         type = DocumentNode.MappingEntry,
         key = {
           type = DocumentNode.Scalar,
           content = token.text,
-          indent = indent,
+          indent = token.indent,
         },
         value = {},
-        indent = indent,
+        indent = token.indent,
       })
       state = BlockMappingParserState.ExpectMapValueToken
       return parser()
 
-    elseif state == BlockMappingParserState.PostValue and is_scalar_token(token) and indent < mapping_node.indent then
+    elseif state == BlockMappingParserState.PostValue and is_scalar_token(token) and token.indent < mapping_node.indent then
       state = BlockMappingParserState.Finished
       return mapping_node
 
@@ -1091,24 +1072,16 @@ end
 
 local function parse_document(token_stream)
   local token_stream = assert(token_stream)
-
-  local indent = 0
-
   local parser, parse_token
 
   parse_token = function (token, accumulator)
-    if token.type == TokenType.BlockIndent then
-      indent = token.indent
-      return parser(accumulator)
-
-    elseif token.type == TokenType.DocumentEnd then
+    if token.type == TokenType.DocumentEnd then
       token_stream:push(token)
-      token_stream:push{ type = TokenType.BlockIndent, indent = indent }
       return accumulator or {}
 
     elseif token.type == TokenType.Seq and not accumulator then
       token_stream:push(token)
-      local token_or_doc, err = parse_block_sequence(token_stream, indent, parse_token)
+      local token_or_doc, err = parse_block_sequence(token_stream, parse_token)
       if err then return token_or_doc, err end
       accumulator = token_or_doc
       return parser(accumulator)
@@ -1117,7 +1090,7 @@ local function parse_document(token_stream)
       accumulator = {
         type = DocumentNode.Scalar,
         content = token.text,
-        indent = indent,
+        indent = token.indent,
         _token = token,
       }
       return parser(accumulator)
@@ -1131,7 +1104,6 @@ local function parse_document(token_stream)
 
     else
       token_stream:push(token)
-      token_stream:push{ type = TokenType.BlockIndent, indent = indent }
       return accumulator or {}
     end
 
@@ -1206,6 +1178,7 @@ if DEBUG then
   }
 
   -- debug accessor for enums
+  setmetatable(TokenType, _debug_restrict_accessor_tbl)
   setmetatable(DocumentNode, _debug_restrict_accessor_tbl)
   setmetatable(ParserContext, _debug_restrict_accessor_tbl)
   setmetatable(BlockSequenceParserState, _debug_restrict_accessor_tbl)
