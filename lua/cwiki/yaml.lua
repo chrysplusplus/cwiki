@@ -1179,6 +1179,58 @@ local function create_anchor_parser()
   return parser_anchor
 end
 
+local SandwichParserState = enum {
+  "Finished",
+  "ExpectStartIndicator",
+  "ExpectFilling",
+  "ExpectEndIndicator",
+}
+
+local function parse_sandwich(token_stream, start_token_type, start_missing_err, end_token_type, end_missing_err)
+  local state = SandwichParserState.ExpectStartIndicator
+  local token_stream = assert(token_stream)
+  local start_token_type = assert(start_token_type)
+  local end_token_type = end_token_type or start_token_type
+  local start_missing_err = assert(start_missing_err)
+  local end_missing_err = end_missing_err or start_missing_err
+  local scalar
+
+  local parser
+  parser = function ()
+    if state == SandwichParserState.Finished then return nil, "Parser finished" end
+
+    local token = token_stream:next()
+    if not token then return nil, "Token stream finished" end
+
+    if state == SandwichParserState.ExpectStartIndicator and token.type == start_token_type then
+      state = SandwichParserState.ExpectFilling
+      return parser()
+
+    elseif state == SandwichParserState.ExpectStartIndicator then
+      return token, start_missing_err
+
+    elseif state == SandwichParserState.ExpectFilling then
+      scalar = {
+        type = DocumentNode.Scalar,
+        content = token.text,
+        indent = token.indent,
+        _token = token,
+      }
+      state = SandwichParserState.ExpectEndIndicator
+      return parser()
+
+    elseif state == SandwichParserState.ExpectEndIndicator and token.type == end_token_type then
+      state = SandwichParserState.Finished
+      return scalar
+
+    elseif state == SandwichParserState.ExpectEndIndicator then
+      return token, end_missing_err
+    end
+  end
+
+  return parser()
+end
+
 local function parse_document(token_stream)
   local token_stream = assert(token_stream)
   local parser, parse_token
@@ -1216,6 +1268,20 @@ local function parse_document(token_stream)
     elseif token.type == TokenType.Anchor or token.type == TokenType.Alias then
       token_stream:push(token)
       local token_or_doc, err = parse_anchor(token_stream, parse_token)
+      if err then return token_or_doc, err end
+      accumulator = token_or_doc
+      return parser(accumulator)
+
+    elseif token.type == TokenType.DoubleQuote then
+      token_stream:push(token)
+      local token_or_doc, err = parse_sandwich(token_stream, TokenType.DoubleQuote, "Expected double quote")
+      if err then return token_or_doc, err end
+      accumulator = token_or_doc
+      return parser(accumulator)
+
+    elseif token.type == TokenType.SingleQuote then
+      token_stream:push(token)
+      local token_or_doc, err = parse_sandwich(token_stream, TokenType.SingleQuote, "Expected single quote")
       if err then return token_or_doc, err end
       accumulator = token_or_doc
       return parser(accumulator)
@@ -1300,6 +1366,8 @@ if DEBUG then
   setmetatable(DocumentNode, _debug_restrict_accessor_tbl)
   setmetatable(ParserContext, _debug_restrict_accessor_tbl)
   setmetatable(BlockSequenceParserState, _debug_restrict_accessor_tbl)
+  setmetatable(AnchorParserState, _debug_restrict_accessor_tbl)
+  setmetatable(SandwichParserState, _debug_restrict_accessor_tbl)
 end
 
 -- Parser objects present a YAML document builder that accepts tokens from a

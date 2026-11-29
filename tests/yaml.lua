@@ -1229,64 +1229,65 @@ function M.test_bad_anchor_document(testrun)
 end
 
 function M.test_escaped_scalar_document(testrun)
-  return common.dummy_test(testrun)
---   local source = [[name: "very\tdifficult\tto\tpronounce"]]
---   local expected = {
---     type = yaml.DocumentNode.Root,
---     content = {
---       type = yaml.DocumentNode.Mapping,
---       indent = 0,
---       content = {
---         {
---           type = yaml.DocumentNode.MappingEntry,
---           indent = 0,
---           key = {
---             type = yaml.DocumentNode.Scalar,
---             indent = 0,
---             content = "name",
---           },
---           value = {
---             type = yaml.DocumentNode.Scalar,
---             indent = 0,
---             content = "very\tdifficult\tto\tpronounce",
---           },
---         },
---       },
---     },
---   }
---   local document = generate_document(source)
---   local status, msg = check_document(expected, document)
---   return test_result(testrun, status, msg)
--- end
---
--- function M.test_unescaped_scalar_document(testrun)
---   local source = [[saying: 'It''s not hard']]
---   local expected = {
---     type = yaml.DocumentNode.Root,
---     content = {
---       type = yaml.DocumentNode.Mapping,
---       indent = 0,
---       content = {
---         {
---           type = yaml.DocumentNode.MappingEntry,
---           indent = 0,
---           key = {
---             type = yaml.DocumentNode.Scalar,
---             indent = 0,
---             content = "saying",
---           },
---           value = {
---             type = yaml.DocumentNode.Scalar,
---             indent = 0,
---             content = "It's not hard",
---           },
---         },
---       },
---     },
---   }
---   local document = generate_document(source)
---   local status, msg = check_document(expected, document)
---   return test_result(testrun, status, msg)
+  local source = [[name: "very\tdifficult\tto\tpronounce"]]
+  local expected = {
+    type = yaml.DocumentNode.Root,
+    content = {
+      type = yaml.DocumentNode.Mapping,
+      indent = 0,
+      content = {
+        {
+          type = yaml.DocumentNode.MappingEntry,
+          indent = 0,
+          key = {
+            type = yaml.DocumentNode.Scalar,
+            indent = 0,
+            content = "name",
+          },
+          value = {
+            type = yaml.DocumentNode.Scalar,
+            indent = 0,
+            content = "very\tdifficult\tto\tpronounce",
+          },
+        },
+      },
+    },
+  }
+  local document, err = generate_document_2(source)
+  if err then return report_fail(testrun, err) end
+  local status, msg = check_document(expected, document)
+  return test_result(testrun, status, msg)
+end
+
+function M.test_unescaped_scalar_document(testrun)
+  local source = [[saying: 'It''s not hard']]
+  local expected = {
+    type = yaml.DocumentNode.Root,
+    content = {
+      type = yaml.DocumentNode.Mapping,
+      indent = 0,
+      content = {
+        {
+          type = yaml.DocumentNode.MappingEntry,
+          indent = 0,
+          key = {
+            type = yaml.DocumentNode.Scalar,
+            indent = 0,
+            content = "saying",
+          },
+          value = {
+            type = yaml.DocumentNode.Scalar,
+            indent = 0,
+            content = "It's not hard",
+          },
+        },
+      },
+    },
+  }
+  local document, err = generate_document_2(source)
+  if err then return report_fail(testrun, err) end
+  local status, msg = check_document(expected, document)
+  return test_result(testrun, status, msg)
 end
 
 function M.test_flow_sequence_document(testrun)
