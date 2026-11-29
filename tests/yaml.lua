@@ -885,21 +885,21 @@ list 3:
 end
 
 function M.test_folded_scalar_document(testrun)
-  return common.dummy_test(testrun)
-  -- local source = [[>
-  --   A simple sentence is a sentence having no coordinate or
-  --   subordinate clauses.]]
-  -- local expected = {
-  --   type = yaml.DocumentNode.Root,
-  --   content = {
-  --     type = yaml.DocumentNode.Scalar,
-  --     indent = 0,
-  --     content = "A simple sentence is a sentence having no coordinate or subordinate clauses.",
-  --   },
-  -- }
-  -- local document = generate_document(source)
-  -- local status, msg = check_document(expected, document)
-  -- return test_result(testrun, status, msg)
+  local source = [[>
+    A simple sentence is a sentence having no coordinate or
+    subordinate clauses.]]
+  local expected = {
+    type = yaml.DocumentNode.Root,
+    content = {
+      type = yaml.DocumentNode.Scalar,
+      indent = 0,
+      content = "A simple sentence is a sentence having no coordinate or subordinate clauses.",
+    },
+  }
+  local document, err = generate_document_2(source)
+  if err then return report_fail(testrun, err) end
+  local status, msg = check_document(expected, document)
+  return test_result(testrun, status, msg)
 end
 
 function M.test_folded_map_value_document(testrun)

@@ -773,6 +773,10 @@ local function tokeniser_stream_adaptor(tokeniser)
   return stream.StackStream:new(upstream)
 end
 
+local function source_from_token_stream(token_stream)
+  return token_stream.upstream.invar
+end
+
 local DocumentNode = enum {
   "Root",
   "Scalar",
@@ -1231,6 +1235,35 @@ local function parse_sandwich(token_stream, start_token_type, start_missing_err,
   return parser()
 end
 
+local FoldedScalarParserState = enum {
+  "Finished",
+  "FindBaselineIndent",
+}
+
+local function parse_folded_scalar(token_stream)
+  local state = FoldedScalarParserState.FindBaselineIndent
+  local token_stream = assert(token_stream)
+  local tokeniser = source_from_token_stream(token_stream)
+
+  tokeniser:use_folded_context()
+
+  local parser
+  parser = function ()
+    if state == FoldedScalarParserState.Finished then return nil, "Parser finished" end
+
+    local token = token_stream:next()
+    if not token then return nil, "Token stream finished" end
+
+    if state == FoldedScalarParserState.FindBaselineIndent then
+      error "Not implemented"
+    end
+  end
+
+  local ret = parser()
+  tokeniser:use_block_context()
+  return ret
+end
+
 local function parse_document(token_stream)
   local token_stream = assert(token_stream)
   local parser, parse_token
@@ -1282,6 +1315,13 @@ local function parse_document(token_stream)
     elseif token.type == TokenType.SingleQuote then
       token_stream:push(token)
       local token_or_doc, err = parse_sandwich(token_stream, TokenType.SingleQuote, "Expected single quote")
+      if err then return token_or_doc, err end
+      accumulator = token_or_doc
+      return parser(accumulator)
+
+    elseif token.type == TokenType.Folded then
+      token_stream:push(token)
+      local token_or_doc, err = parse_folded_scalar(token_stream)
       if err then return token_or_doc, err end
       accumulator = token_or_doc
       return parser(accumulator)
