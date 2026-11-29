@@ -930,7 +930,12 @@ local function parse_block_sequence(token_stream, dispatch_fn)
       return sequence_node
 
     elseif state == BlockSequenceParserState.ExpectEntry then
-      error "Not implemented"
+      local node, err = dispatch_fn(token)
+      if err then return node, err end
+      if node.indent and node.indent ~= sequence_node.child_indent then node.indent = sequence_node.child_indent end
+      table.insert(sequence_node.content, node)
+      state = BlockSequenceParserState.PostEntry
+      return parser()
 
     elseif state == BlockSequenceParserState.PostEntry and token.type == TokenType.DocumentEnd then
       token_stream:push(token)
@@ -964,7 +969,7 @@ local function parse_block_sequence(token_stream, dispatch_fn)
       return sequence_node
 
     elseif state == BlockSequenceParserState.PostEntry then
-      return token, "Unexpected"
+      return token, "Unexpected token in sequence"
     end
 
     if DEBUG then error "Unreachable" end
@@ -1105,9 +1110,80 @@ local function parse_block_mapping(token_stream, initial_node, dispatch_fn)
   return parser()
 end
 
+local AnchorParserState = enum {
+  "Finished",
+  "FindAnchorType",
+  "ExpectAnchorName",
+  "ExpectAliasName",
+  "ExpectNode",
+}
+
+local function create_anchor_parser()
+  local known_anchors = {}
+  local active_anchor
+
+  local parser_anchor = function (token_stream, dispatch_fn)
+    local state = AnchorParserState.FindAnchorType
+    local token_stream = assert(token_stream)
+    local dispatch_fn = dispatch_fn or function (...) return nil end
+
+    local parser
+    parser = function ()
+      if state == AnchorParserState.Finished then return nil, "Parser finished" end
+
+      local token = token_stream:next()
+      if not token then return nil, "End of token stream" end
+
+      if state == AnchorParserState.FindAnchorType and token.type == TokenType.Anchor then
+        state = AnchorParserState.ExpectAnchorName
+        return parser()
+
+      elseif state == AnchorParserState.FindAnchorType and token.type == TokenType.Alias then
+        state = AnchorParserState.ExpectAliasName
+        return parser()
+
+      elseif state == AnchorParserState then
+        return token, "Expected anchor or alias indicator"
+
+      elseif state == AnchorParserState.ExpectAnchorName and token.type == TokenType.AnchorName then
+        active_anchor = token.text
+        state = AnchorParserState.ExpectNode
+        return parser()
+
+      elseif state == AnchorParserState.ExpectAnchorName then
+        return token, "Invalid anchor name"
+
+      elseif state == AnchorParserState.ExpectAliasName and token.type == TokenType.AnchorName then
+        local node = known_anchors[token.text]
+        if not node then return token, string.format("Undefined anchor: %s", token.text) end
+        state = AnchorParserState.Finished
+        return node
+
+      elseif state == AnchorParserState.ExpectAliasName then
+        return token, "Invalid alias name"
+
+      elseif state == AnchorParserState.ExpectNode then
+        local node, err = dispatch_fn(token)
+        if err then return node, err end
+        known_anchors[active_anchor] = node
+        state = AnchorParserState.Finished
+        return node
+      end
+
+      if DEBUG then error "Unreachable" end
+    end
+
+    return parser()
+  end
+
+  return parser_anchor
+end
+
 local function parse_document(token_stream)
   local token_stream = assert(token_stream)
   local parser, parse_token
+
+  local parse_anchor = create_anchor_parser()
 
   parse_token = function (token, accumulator)
     if token.type == TokenType.DocumentEnd then
@@ -1133,6 +1209,13 @@ local function parse_document(token_stream)
     elseif token.type == TokenType.MapValue and accumulator and accumulator.type == DocumentNode.Scalar then
       token_stream:push(token)
       local token_or_doc, err = parse_block_mapping(token_stream, accumulator, parse_token)
+      if err then return token_or_doc, err end
+      accumulator = token_or_doc
+      return parser(accumulator)
+
+    elseif token.type == TokenType.Anchor or token.type == TokenType.Alias then
+      token_stream:push(token)
+      local token_or_doc, err = parse_anchor(token_stream, parse_token)
       if err then return token_or_doc, err end
       accumulator = token_or_doc
       return parser(accumulator)

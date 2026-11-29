@@ -1188,45 +1188,44 @@ function M.test_mapping_in_sequence_document(testrun)
 end
 
 function M.test_anchor_document(testrun)
-  return common.dummy_test(testrun)
---   local source = [[
--- - &name chrys
--- - *name]]
---   local expected = {
---     type = yaml.DocumentNode.Root,
---     content = {
---       type = yaml.DocumentNode.Sequence,
---       indent = 0,
---       content = {
---         {
---           type = yaml.DocumentNode.Scalar,
---           indent = 2,
---           content = "chrys",
---         },
---         {
---           type = yaml.DocumentNode.Scalar,
---           indent = 2,
---           content = "chrys",
---         },
---       },
---     },
---   }
---   local document = generate_document(source)
---   local status, msg = check_document(expected, document)
---   return test_result(testrun, status, msg)
+  local source = [[
+- &name chrys
+- *name]]
+  local expected = {
+    type = yaml.DocumentNode.Root,
+    content = {
+      type = yaml.DocumentNode.Sequence,
+      indent = 0,
+      content = {
+        {
+          type = yaml.DocumentNode.Scalar,
+          indent = 2,
+          content = "chrys",
+        },
+        {
+          type = yaml.DocumentNode.Scalar,
+          indent = 2,
+          content = "chrys",
+        },
+      },
+    },
+  }
+  local document, err = generate_document_2(source)
+  if err then return report_fail(testrun, err) end
+  local status, msg = check_document(expected, document)
+  return test_result(testrun, status, msg)
 end
 
 function M.test_bad_anchor_document(testrun)
-  return common.dummy_test(testrun)
-  -- local source = "- *unknown"
-  -- local status, err = pcall(generate_document, source)
-  -- if not status and err:find("Undefined anchor: unknown") then
-  --   return report_pass(testrun)
-  -- elseif not status then
-  --   return report_fail(testrun, string.format("Error message has been changed: \"%s\"", err))
-  -- else
-  --   return report_fail(testrun, "Parser did not yield an error")
-  -- end
+  local source = "- *unknown"
+  local _, err = generate_document_2(source)
+  if err and err:find("Undefined anchor: unknown") then
+    return report_pass(testrun)
+  elseif err then
+    return report_fail(testrun, string.format("Error message has been changed: \"%s\"", err))
+  else
+    return report_fail(testrun, "Parser did not yield an error")
+  end
 end
 
 function M.test_escaped_scalar_document(testrun)
@@ -1504,60 +1503,60 @@ function M.test_nested_flow_document(testrun)
 end
 
 function M.test_nested_sequence_document(testrun)
-  return common.dummy_test(testrun)
---   local source = [[
--- - mapping:
---     - item 1
---     - item 2
--- - item 3]]
---   local expected = {
---     type = yaml.DocumentNode.Root,
---     content = {
---       type = yaml.DocumentNode.Sequence,
---       indent = 0,
---       content = {
---         {
---           type = yaml.DocumentNode.Mapping,
---           indent = 2,
---           content = {
---             {
---               type = yaml.DocumentNode.MappingEntry,
---               indent = 2,
---               key = {
---                 type = yaml.DocumentNode.Scalar,
---                 indent = 2,
---                 content = "mapping",
---               },
---               value = {
---                 type = yaml.DocumentNode.Sequence,
---                 indent = 4,
---                 content = {
---                   {
---                     type = yaml.DocumentNode.Scalar,
---                     indent = 6,
---                     content = "item 1",
---                   },
---                   {
---                     type = yaml.DocumentNode.Scalar,
---                     indent = 6,
---                     content = "item 2",
---                   },
---                 },
---               },
---             },
---           },
---         },
---         {
---           type = yaml.DocumentNode.Scalar,
---           indent = 2,
---           content = "item 3",
---         },
---       },
---     },
---   }
---   local document = generate_document(source)
---   local status, err = check_document(expected, document)
---   return test_result(testrun, status, err)
+  local source = [[
+- mapping:
+    - item 1
+    - item 2
+- item 3]]
+  local expected = {
+    type = yaml.DocumentNode.Root,
+    content = {
+      type = yaml.DocumentNode.Sequence,
+      indent = 0,
+      content = {
+        {
+          type = yaml.DocumentNode.Mapping,
+          indent = 2,
+          content = {
+            {
+              type = yaml.DocumentNode.MappingEntry,
+              indent = 2,
+              key = {
+                type = yaml.DocumentNode.Scalar,
+                indent = 2,
+                content = "mapping",
+              },
+              value = {
+                type = yaml.DocumentNode.Sequence,
+                indent = 4,
+                content = {
+                  {
+                    type = yaml.DocumentNode.Scalar,
+                    indent = 6,
+                    content = "item 1",
+                  },
+                  {
+                    type = yaml.DocumentNode.Scalar,
+                    indent = 6,
+                    content = "item 2",
+                  },
+                },
+              },
+            },
+          },
+        },
+        {
+          type = yaml.DocumentNode.Scalar,
+          indent = 2,
+          content = "item 3",
+        },
+      },
+    },
+  }
+  local document, err = generate_document_2(source)
+  if err then return report_fail(testrun, err) end
+  local status, msg = check_document(expected, document)
+  return test_result(testrun, status, msg)
 end
 
 function M.test_flow_in_sequence_document(testrun)
