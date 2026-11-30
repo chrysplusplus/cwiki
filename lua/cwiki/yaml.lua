@@ -1237,15 +1237,19 @@ end
 
 local FoldedScalarParserState = enum {
   "Finished",
-  "FindBaselineIndent",
+  "ExpectFoldedIndicator",
+  "FindParagraphStart",
+  "FoldParagraph",
+  "JoinIndentedParagraph",
 }
 
 local function parse_folded_scalar(token_stream)
-  local state = FoldedScalarParserState.FindBaselineIndent
+  local state = FoldedScalarParserState.ExpectFoldedIndicator
   local token_stream = assert(token_stream)
   local tokeniser = source_from_token_stream(token_stream)
 
-  tokeniser:use_folded_context()
+  local scalar_content = ""
+  local scalar_indent = 0
 
   local parser
   parser = function ()
@@ -1254,13 +1258,90 @@ local function parse_folded_scalar(token_stream)
     local token = token_stream:next()
     if not token then return nil, "Token stream finished" end
 
-    if state == FoldedScalarParserState.FindBaselineIndent then
-      error "Not implemented"
+    if state == FoldedScalarParserState.ExpectFoldedIndicator and token.type == TokenType.Folded then
+      scalar_indent = token.indent
+      state = FoldedScalarParserState.FindParagraphStart
+      tokeniser:use_folded_context()
+      return parser()
+
+    elseif state == FoldedScalarParserState.ExpectFoldedIndicator then
+      return token, "Expected folded indicator"
+
+    elseif state == FoldedScalarParserState.FindParagraphStart and token.type == TokenType.FoldIndent and token.indent == 0 then
+      if #scalar_content > 0 then scalar_content = scalar_content .. "\n" end
+      return parser()
+
+    elseif state == FoldedScalarParserState.FindParagraphStart and token.type == TokenType.FoldIndent and token.indent > 0 then
+      if #scalar_content > 0 then scalar_content = scalar_content .. "\n\n" end
+      scalar_content = scalar_content .. string.rep(" ", token.indent)
+      state = FoldedScalarParserState.JoinIndentedParagraph
+      return parser()
+
+    elseif state == FoldedScalarParserState.FindParagraphStart and token.type == TokenType.FoldLine then
+      if #scalar_content > 0 then scalar_content = scalar_content .. "\n" end
+      scalar_content = scalar_content .. token.text
+      state = FoldedScalarParserState.FoldParagraph
+      return parser()
+
+    elseif state == FoldedScalarParserState.FindParagraphStart and token.type == TokenType.FoldNewline then
+      if #scalar_content > 0 then scalar_content = scalar_content .. "\n" end
+      return parser()
+
+    elseif state == FoldedScalarParserState.FindParagraphStart and token.type == TokenType.FoldEnd then
+      state = FoldedScalarParserState.Finished
+      tokeniser:use_block_context()
+      return {
+        type = DocumentNode.Scalar,
+        content = scalar_content,
+        indent = scalar_indent,
+      }
+
+    elseif state == FoldedScalarParserState.FoldParagraph and token.type == TokenType.FoldIndent then
+      return parser()
+
+    elseif state == FoldedScalarParserState.FoldParagraph and token.type == TokenType.FoldLine then
+      scalar_content = scalar_content .. ' ' .. token.text
+      return parser()
+
+    elseif state == FoldedScalarParserState.FoldParagraph and token.type == TokenType.FoldNewline then
+      state = FoldedScalarParserState.FindParagraphStart
+      return parser()
+
+    elseif state == FoldedScalarParserState.FoldParagraph and token.type == TokenType.FoldEnd then
+      state = FoldedScalarParserState.Finished
+      tokeniser:use_block_context()
+      return {
+        type = DocumentNode.Scalar,
+        content = scalar_content,
+        indent = scalar_indent,
+      }
+
+    elseif state == FoldedScalarParserState.JoinIndentedParagraph and token.type == TokenType.FoldIndent then
+      scalar_content = scalar_content .. "\n" .. string.rep(" ", token.indent)
+      return parser()
+
+    elseif state == FoldedScalarParserState.JoinIndentedParagraph and token.type == TokenType.FoldLine then
+      scalar_content = scalar_content .. token.text
+      return parser()
+
+    elseif state == FoldedScalarParserState.JoinIndentedParagraph and token.type == TokenType.FoldNewline then
+      state = FoldedScalarParserState.FindParagraphStart
+      return parser()
+
+    elseif state == FoldedScalarParserState.JoinIndentedParagraph and token.type == TokenType.FoldEnd then
+      state = FoldedScalarParserState.Finished
+      tokeniser:use_block_context()
+      return {
+        type = DocumentNode.Scalar,
+        content = scalar_content,
+        indent = scalar_indent,
+      }
     end
+
+    if DEBUG then error "Unreachable" end
   end
 
   local ret = parser()
-  tokeniser:use_block_context()
   return ret
 end
 

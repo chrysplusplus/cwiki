@@ -903,90 +903,90 @@ function M.test_folded_scalar_document(testrun)
 end
 
 function M.test_folded_map_value_document(testrun)
-  return common.dummy_test(testrun)
---   local source = [[
--- title: Bad Times
--- author: A. Bangman
--- description: >
---   Two boys went out to the villa on the mountains and
---   they didn't ever come back. Tim E. Wonk goes to
---   investigate.
---
---     "A wonderful exploration of madness and civilisation"
---     -- Foucault
---
---   Get it!!
---
---   Now!!
--- length: 154 pages]]
---   local expected = {
---     type = yaml.DocumentNode.Root,
---     content = {
---       type = yaml.DocumentNode.Mapping,
---       indent = 0,
---       content = {
---         {
---           type = yaml.DocumentNode.MappingEntry,
---           indent = 0,
---           key = {
---             type = yaml.DocumentNode.Scalar,
---             indent = 0,
---             content = "title",
---           },
---           value = {
---             type = yaml.DocumentNode.Scalar,
---             indent = 0,
---             content = "Bad Times",
---           },
---         },
---         {
---           type = yaml.DocumentNode.MappingEntry,
---           indent = 0,
---           key = {
---             type = yaml.DocumentNode.Scalar,
---             indent = 0,
---             content = "author",
---           },
---           value = {
---             type = yaml.DocumentNode.Scalar,
---             indent = 0,
---             content = "A. Bangman",
---           },
---         },
---         {
---           type = yaml.DocumentNode.MappingEntry,
---           indent = 0,
---           key = {
---             type = yaml.DocumentNode.Scalar,
---             indent = 0,
---             content = "description",
---           },
---           value = {
---             type = yaml.DocumentNode.Scalar,
---             indent = 0,
---             content = "Two boys went out to the villa on the mountains and they didn't ever come back. Tim E. Wonk goes to investigate.\n\n  \"A wonderful exploration of madness and civilisation\"\n  -- Foucault\n\nGet it!!\nNow!!",
---           },
---         },
---         {
---           type = yaml.DocumentNode.MappingEntry,
---           indent = 0,
---           key = {
---             type = yaml.DocumentNode.Scalar,
---             indent = 0,
---             content = "length",
---           },
---           value = {
---             type = yaml.DocumentNode.Scalar,
---             indent = 0,
---             content = "154 pages",
---           },
---         },
---       },
---     },
---   }
---   local document = generate_document(source)
---   local status, msg = check_document(expected, document)
---   return test_result(testrun, status, msg)
+  local source = [[
+title: Bad Times
+author: A. Bangman
+description: >
+  Two boys went out to the villa on the mountains and
+  they didn't ever come back. Tim E. Wonk goes to
+  investigate.
+
+    "A wonderful exploration of madness and civilisation"
+    -- Foucault
+
+  Get it!!
+
+  Now!!
+length: 154 pages]]
+  local expected = {
+    type = yaml.DocumentNode.Root,
+    content = {
+      type = yaml.DocumentNode.Mapping,
+      indent = 0,
+      content = {
+        {
+          type = yaml.DocumentNode.MappingEntry,
+          indent = 0,
+          key = {
+            type = yaml.DocumentNode.Scalar,
+            indent = 0,
+            content = "title",
+          },
+          value = {
+            type = yaml.DocumentNode.Scalar,
+            indent = 0,
+            content = "Bad Times",
+          },
+        },
+        {
+          type = yaml.DocumentNode.MappingEntry,
+          indent = 0,
+          key = {
+            type = yaml.DocumentNode.Scalar,
+            indent = 0,
+            content = "author",
+          },
+          value = {
+            type = yaml.DocumentNode.Scalar,
+            indent = 0,
+            content = "A. Bangman",
+          },
+        },
+        {
+          type = yaml.DocumentNode.MappingEntry,
+          indent = 0,
+          key = {
+            type = yaml.DocumentNode.Scalar,
+            indent = 0,
+            content = "description",
+          },
+          value = {
+            type = yaml.DocumentNode.Scalar,
+            indent = 0,
+            content = "Two boys went out to the villa on the mountains and they didn't ever come back. Tim E. Wonk goes to investigate.\n\n  \"A wonderful exploration of madness and civilisation\"\n  -- Foucault\n\nGet it!!\n\nNow!!",
+          },
+        },
+        {
+          type = yaml.DocumentNode.MappingEntry,
+          indent = 0,
+          key = {
+            type = yaml.DocumentNode.Scalar,
+            indent = 0,
+            content = "length",
+          },
+          value = {
+            type = yaml.DocumentNode.Scalar,
+            indent = 0,
+            content = "154 pages",
+          },
+        },
+      },
+    },
+  }
+  local document, err = generate_document_2(source)
+  if err then return report_fail(testrun, err) end
+  local status, msg = check_document(expected, document)
+  return test_result(testrun, status, msg)
 end
 
 function M.test_mapping_in_mapping_document(testrun)
