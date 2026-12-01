@@ -96,10 +96,10 @@ local function generate_document_2(source)
   return yaml.parse_document(token_stream)
 end
 
--- Check the structure of the received document matches that of the expected
+-- Check the structure of the received table matches that of the expected
 -- table; return "pass" or "fail" and a message
-local function check_document(expected, received)
-  local nodes_to_check = { { "root", expected, received } }
+local function check_table(root_label, expected, received)
+  local nodes_to_check = { { root_label, expected, received } }
   while #nodes_to_check > 0 do
     local _next = table.remove(nodes_to_check, 1)
     local loc, expect_node, rec_node = _next[1], _next[2], _next[3]
@@ -119,6 +119,17 @@ local function check_document(expected, received)
   end
 
   return "pass", ""
+end
+
+-- Check the structure of the received document matches that of the expected
+-- table; return "pass" or "fail" and a message
+local function check_document(expected, received)
+  return check_table("root", expected, received)
+end
+
+-- Check that the received data table matches the expected data table
+local function check_data_table(expected, received)
+  return check_table("data_table", expected, received)
 end
 
 function M.test_empty_source_tokens(testrun)
@@ -1618,6 +1629,84 @@ function M.test_flow_in_sequence_document(testrun)
   if err then return report_fail(testrun, err) end
   local status, msg = check_document(expected, document)
   return test_result(testrun, status, msg)
+end
+
+function M.test_data_table(testrun)
+  local test_vectors = {
+    {
+      file = "data_1.yaml",
+      type = "file",
+      expected = {
+        name = "Example Wiki",
+        author = "chrysplusplus",
+        description = "This is an example wiki with a brief description, used to aid the development of cwiki.",
+        features = {
+          "autotitle",
+          "autoauthor",
+          "autodate",
+        },
+        vars = {
+          disallowed = {
+            "404",
+            "cursewords",
+          },
+        },
+        ["special-pages"] = {
+          {
+            path = "index",
+            type = "index",
+          },
+          {
+            path = "diary/diary",
+            type = "virtual",
+            generate = {
+              use = "defaults/diary_index.yaml",
+            },
+          },
+          {
+            path = "tags",
+            type = "virtual",
+            generate = {
+              use = "defaults/list_tags.yaml",
+            },
+          },
+          {
+            paths = {
+              "404",
+              "cursewords",
+            },
+            type = "disallow",
+          },
+        },
+      },
+    },
+    {
+      file = "data_2.md",
+      type = "header",
+      expected = {
+        title = "Example Wiki Index Page",
+        author = "chrysplusplus",
+        data = "2026-11-09",
+        features = {
+          "autotitle",
+          "autoauthor",
+          "autodate",
+        },
+      },
+    },
+  }
+
+  for i, t in ipairs(test_vectors) do
+    if t.type == "file" then
+      local data, err = yaml.load_file("tests/datafiles/" .. t.file)
+      if err then return report_fail(testrun, string.format("On test %d: ", i) .. err) end
+      local status, msg = check_data_table(t.expected, data)
+      if status ~= "pass" then return report_fail(testrun, string.format("On test %d: ", i) .. err) end
+    end
+  end
+
+  return report_pass(testrun)
+
 end
 
 return M

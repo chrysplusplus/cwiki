@@ -1677,6 +1677,72 @@ local function parse_document(token_stream)
   end
 end
 
+-- Load a data table from a YAML document and return it
+local function load_from_document(document)
+  if document.type == DocumentNode.Root then
+    return load_from_document(document.content)
+
+  elseif document.type == DocumentNode.Scalar then
+    return document.content
+
+  elseif document.type == DocumentNode.Sequence then
+    local node = {}
+    for _, entry in ipairs(document.content) do
+      table.insert(node, load_from_document(entry))
+    end
+    return node
+
+  elseif document.type == DocumentNode.Mapping then
+    local node = {}
+    for _, entry in ipairs(document.content) do
+      assert(entry.type == DocumentNode.MappingEntry)
+      local key = load_from_document(entry.key)
+      local value = load_from_document(entry.value)
+      node[key] = value
+    end
+    return node
+
+  elseif document.type == DocumentNode.MappingEntry then
+    local key = load_from_document(document.key)
+    local value = load_from_document(document.value)
+    return { [key] = value }
+  end
+
+  if DEBUG then error "Unreachable" end
+end
+
+-- Attempt to find a substring of text that represents a YAML document; if one
+-- cannot be found, return nil
+local function find_document_in_text(text)
+  local _, begin = text:find "---\n."
+  local end_, _ = text:find ".\n%.%.%."
+  if not begin or not end_ then return nil end
+  return text:sub(begin, end_)
+end
+
+-- Parse a text string as a YAML document and, if it valid, load its data
+-- table, otherwise return an error token and an error message
+local function load_from_text(text)
+  local tokeniser = Tokeniser:new(text)
+  local status, document_or_pcall_err, parser_err = pcall(parse_document, tokeniser_stream_adaptor(tokeniser))
+  if not status then
+    local line, col = tokeniser:position()
+    return nil, string.format("Error on line %d, col %d: %s", line, col, document_or_pcall_err)
+  elseif parser_err then
+    return document_or_pcall_err, parser_err
+  end
+  return load_from_document(document_or_pcall_err)
+end
+
+-- Load a data table from a YAML file and return it, or a parser error
+local function load_file(filename)
+  local file, err, code = io.open(filename, "r")
+  if not file then return nil, string.format("Error opening file: %s (code %d)", err, code) end
+  local text = file:read "a"
+  file:close()
+  return load_from_text(text)
+end
+
 if DEBUG then
   local _debug_restrict_accessor_tbl = {
     __index = function (t, k)
@@ -1706,9 +1772,13 @@ M.Parser              = Parser
 
 M.tokeniser_stream_adaptor = tokeniser_stream_adaptor
 
-M.parse_block_sequence = parse_block_sequence
-M.parse_block_mapping  = parse_block_mapping
-M.parse_document       = parse_document
+M.find_document_in_text = find_document_in_text
+M.load_file             = load_file
+M.load_from_document    = load_from_document
+M.load_from_text        = load_from_text
+M.parse_block_mapping   = parse_block_mapping
+M.parse_block_sequence  = parse_block_sequence
+M.parse_document        = parse_document
 
 if DEBUG then
   M.TokeniserState = TokeniserState

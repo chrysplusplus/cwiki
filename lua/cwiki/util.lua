@@ -11,17 +11,38 @@ else
 end
 
 -- Dump a table to a string
-function M.dump_table(t)
-  if type(t) == "table" then
-    local str = "{ "
-    for k,v in pairs(t) do
-      if type(k) ~= "number" then k = '"'..k..'"' end
-      str = str .. '['..k..'] = ' .. M.dump_table(v) .. ','
+function M.dump_table(t, depth_limit)
+  local depth_limit = depth_limit or -1
+  local dump
+  dump = function (n, depth, lines)
+    for k, v in pairs(n) do
+      local key_string
+      if type(k) == "string" then
+        key_string = k
+      else
+        key_string = string.format("[%s]", tostring(k))
+      end
+
+      if type(v) == "table" and depth == depth_limit then
+        table.insert(lines, string.rep(" ", depth) .. key_string .. " = { ... }")
+      elseif type(v) == "table" then
+        table.insert(lines, string.rep(" ", depth) .. key_string .. " = {")
+        lines = dump(v, depth + 2, lines)
+        table.insert(lines, string.rep(" ", depth) .. "},")
+      elseif type(v) == "string" then
+        table.insert(lines, string.format("%s%s = \"%s\",", string.rep(" ", depth), key_string, v))
+      else
+        table.insert(lines, string.format("%s%s = %s,", string.rep(" ", depth), key_string, tostring(v)))
+      end
     end
-    return str .. '} '
-  else
-    return tostring(t)
+    return lines
   end
+
+  local lines = {}
+  table.insert(lines, "{")
+  lines = dump(t, 2, lines)
+  table.insert(lines, "}")
+  return table.concat(lines, "\n")
 end
 
 -- Create an enum-like table, whose keys are the elements of the received array
