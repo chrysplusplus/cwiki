@@ -9,6 +9,8 @@ local TokenType = yaml.TokenType
 
 local util = require("cwiki.util")
 
+local DATA_FILES_DIR = "tests/datafiles/"
+
 local M = {}
 
 -- Check structed of received tokens matches expected; return "pass" or "fail"
@@ -1686,7 +1688,7 @@ function M.test_data_table(testrun)
       expected = {
         title = "Example Wiki Index Page",
         author = "chrysplusplus",
-        data = "2026-11-09",
+        date = "2026-11-09",
         features = {
           "autotitle",
           "autoauthor",
@@ -1698,10 +1700,21 @@ function M.test_data_table(testrun)
 
   for i, t in ipairs(test_vectors) do
     if t.type == "file" then
-      local data, err = yaml.load_file("tests/datafiles/" .. t.file)
-      if err then return report_fail(testrun, string.format("On test %d: ", i) .. err) end
+      local data, err = yaml.load_file(DATA_FILES_DIR .. t.file)
+      if err then return report_fail(testrun, string.format("On test %d: %s", i, err)) end
       local status, msg = check_data_table(t.expected, data)
-      if status ~= "pass" then return report_fail(testrun, string.format("On test %d: ", i) .. err) end
+      if status ~= "pass" then return report_fail(testrun, string.format("On test %d: %s", i, err)) end
+
+    elseif t.type == "header" then
+      local file, err, code = io.open(DATA_FILES_DIR .. t.file)
+      if not file then report_fail(testrun, string.format("On test %d: Error opening file: %s (code %d)", i, err, code)) end
+      local text = file:read "a"
+      text = yaml.find_document_in_text(text)
+      if #text == 0 then report_fail(testrun, string.format("On test %d: No document was found", i)) end
+      local data, err = yaml.load_from_text(text)
+      if err then report_fail(testrun, string.format("On test %d: %s", i, err)) end
+      local status, msg = check_data_table(t.expected, data)
+      if status ~= "pass" then return report_fail(testrun, string.format("On test %d: %s", i, msg)) end
     end
   end
 
