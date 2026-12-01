@@ -174,7 +174,7 @@ local TokeniserState = enum{
   "FindFoldLineStart",
   "FindFoldLineEnd",
   "FindFoldIndent",
-  "EmitFoldIndent", -- maybe unused
+  "EmitFoldIndent",
   "EmitFoldEnd",
 }
 
@@ -246,7 +246,7 @@ function Tokeniser:emit_token(type_, vars)
   return token
 end
 
-SIMPLE_TOKEN_MAP = {
+local SIMPLE_TOKEN_MAP = {
   [INDICATORS.SINGLE_QUOTE] = TokenType.SingleQuote,
   [INDICATORS.DOUBLE_QUOTE] = TokenType.DoubleQuote,
   [INDICATORS.FOLDED]       = TokenType.Folded,
@@ -875,6 +875,11 @@ local BlockSequenceParserState = enum {
   "PostEntry",
 }
 
+-- Parse a YAML block sequence node pattern at the head of the received token
+-- stream; if there are no parsing errors then return the result, otherwise
+-- return the erroneous token and a corresponding error message
+--
+-- Note that the received dispatch function is called on unrecognised tokens
 local function parse_block_sequence(token_stream, dispatch_fn)
   local state = BlockSequenceParserState.FindIndent
   local token_stream = assert(token_stream)
@@ -989,6 +994,12 @@ local BlockMappingParserState = enum {
   "PostValue",
 }
 
+-- Parser a YAML block mapping node at the head of the received token stream
+-- with the received initial token as the mapping key; if there are no parsing
+-- errors, return the result, otherwise return the erroneous token and the
+-- corresponding error message
+--
+-- Note that the received dispatch function is called on unrecognised tokens
 local function parse_block_mapping(token_stream, initial_node, dispatch_fn)
   local state = BlockMappingParserState.ExpectMapValueToken
   local token_stream = assert(token_stream)
@@ -1122,6 +1133,9 @@ local AnchorParserState = enum {
   "ExpectNode",
 }
 
+-- Create a function with the signature of a token parser that registers and
+-- consumes YAML anchors and aliases; the return value will be a function that
+-- behaves like any other token parser
 local function create_anchor_parser()
   local known_anchors = {}
   local active_anchor
@@ -1190,6 +1204,13 @@ local SandwichParserState = enum {
   "ExpectEndIndicator",
 }
 
+-- Parse a YAML scalar that is "sandwiched" between the received start and end
+-- token types at the head of the received token stream; if there are no
+-- parsing errors, return the result, otherwise return the erroneous token and
+-- the corresponding error message
+--
+-- If the end token type and missing error message are not provided, then the
+-- values for the start token type and missing error message are used instead
 local function parse_sandwich(token_stream, start_token_type, start_missing_err, end_token_type, end_missing_err)
   local state = SandwichParserState.ExpectStartIndicator
   local token_stream = assert(token_stream)
@@ -1243,6 +1264,9 @@ local FoldedScalarParserState = enum {
   "JoinIndentedParagraph",
 }
 
+-- Parse a YAML folded scalar at the head of the received token stream; if
+-- there are no parser errors, return the result, otherwise return the
+-- erroneous token and the corresponding error message
 local function parse_folded_scalar(token_stream)
   local state = FoldedScalarParserState.ExpectFoldedIndicator
   local token_stream = assert(token_stream)
@@ -1345,6 +1369,210 @@ local function parse_folded_scalar(token_stream)
   return ret
 end
 
+local FlowSequenceParserState = enum {
+  "Finished",
+  "ExpectSeqBeginToken",
+  "ExpectEntry",
+  "PostEntry",
+}
+
+-- Parse a YAML flow sequence node at the head of the received token stream; if
+-- there are no parser errors, return the result, otherwise return the
+-- erroneous token and the corresponding error message
+--
+-- Note that the received dispatch function is called on unrecognised tokens
+local function parse_flow_sequence(token_stream, dispatch_fn)
+  local state = FlowSequenceParserState.ExpectSeqBeginToken
+  local token_stream = assert(token_stream)
+  local dispatch_fn = dispatch_fn or function (...) return nil end
+
+  local tokeniser = source_from_token_stream(token_stream)
+
+  local sequence_node = {
+    type = DocumentNode.Sequence,
+    indent = 0,
+    content = {},
+  }
+
+  local parser
+  parser = function ()
+    if state == FlowSequenceParserState.Finished then return nil, "Parser finished" end
+
+    local token = token_stream:next()
+    if not token then return nil, "Token stream finished" end
+
+    if state == FlowSequenceParserState.ExpectSeqBeginToken and token.type == TokenType.SeqBegin then
+      state = FlowSequenceParserState.ExpectEntry
+      sequence_node.indent = token.indent
+      tokeniser:use_flow_context()
+      return parser()
+
+    elseif state == FlowSequenceParserState.ExpectSeqBeginToken then
+      return token, "Expected start of flow sequence"
+
+    elseif state == FlowSequenceParserState.ExpectEntry and token.type == TokenType.PlainScalar then
+      table.insert(sequence_node.content, {
+        type = DocumentNode.Scalar,
+        content = token.text,
+      })
+      state = FlowSequenceParserState.PostEntry
+      return parser()
+
+    elseif state == FlowSequenceParserState.ExpectEntry and token.type == TokenType.Collect then
+      return token, "Expected scalar in sequence"
+
+    elseif state == FlowSequenceParserState.ExpectEntry and token.type == TokenType.SeqEnd then
+      state = FlowSequenceParserState.Finished
+      tokeniser:use_block_context()
+      return sequence_node
+
+    elseif state == FlowSequenceParserState.ExpectEntry then
+      local node, err = dispatch_fn(token)
+      if err then return node, err end
+      table.insert(sequence_node.content, node)
+      state = FlowSequenceParserState.PostEntry
+      return parser()
+
+    elseif state == FlowSequenceParserState.PostEntry and token.type == TokenType.Collect then
+      state = FlowSequenceParserState.ExpectEntry
+      return parser()
+
+    elseif state == FlowSequenceParserState.PostEntry and token.type == TokenType.SeqEnd then
+      state = FlowSequenceParserState.Finished
+      tokeniser:use_block_context()
+      return sequence_node
+
+    elseif state == FlowSequenceParserState.PostEntry then
+      return token, "Expected separator after entry"
+    end
+
+    if DEBUG then error "Unreachable" end
+  end
+
+  return parser()
+end
+
+local FlowMappingParserState = enum {
+  "Finished",
+  "ExpectMapBeginToken",
+  "ExpectKey",
+  "ExpectMapValueToken",
+  "ExpectValue",
+  "PostEntry",
+}
+
+-- Parse a YAML flow mapping node at the head of the received token stream; if
+-- there are no parser errors, return the result, otherwise return the
+-- erroneous token and the corresponding error message
+--
+-- Note that the received dispatch function is called on unrecognised tokens
+local function parse_flow_mapping(token_stream, dispatch_fn)
+  local state = FlowMappingParserState.ExpectMapBeginToken
+  local token_stream = assert(token_stream)
+  local dispatch_fn = dispatch_fn or function (...) return nil end
+
+  local tokeniser = source_from_token_stream(token_stream)
+
+  local mapping_node = {
+    type = DocumentNode.Mapping,
+    indent = 0,
+    content = {},
+  }
+
+  local parser
+  parser = function ()
+    if state == FlowMappingParserState.Finished then return nil, "Parser finished" end
+
+    local token = token_stream:next()
+    if not token then return nil, "Token stream finished" end
+
+    if state == FlowMappingParserState.ExpectMapBeginToken and token.type == TokenType.MapBegin then
+      state = FlowMappingParserState.ExpectKey
+      mapping_node.indent = token.indent
+      tokeniser:use_flow_context()
+      return parser()
+
+    elseif state == FlowMappingParserState.ExpectMapBeginToken then
+      return token, "Expected start of flow mapping"
+
+    elseif state == FlowMappingParserState.ExpectKey and token.type == TokenType.PlainScalar then
+      table.insert(mapping_node.content, {
+        type = DocumentNode.MappingEntry,
+        key = {
+          type = DocumentNode.Scalar,
+          content = token.text,
+        },
+        value = {},
+      })
+      state = FlowMappingParserState.ExpectMapValueToken
+      return parser()
+
+    elseif state == FlowMappingParserState.ExpectKey and (token.type == TokenType.SingleQuote or token.type == TokenType.DoubleQuote) then
+      local scalar, err = dispatch_fn(token)
+      if err then return scalar, err end
+      table.insert(mapping_node.content, {
+        type = DocumentNode.MappingEntry,
+        key = scalar,
+        value = {},
+      })
+      state = FlowMappingParserState.ExpectMapValueToken
+      return parser()
+
+    elseif state == FlowMappingParserState.ExpectKey and token.type == TokenType.MapEnd then
+      state = FlowMappingParserState.Finished
+      tokeniser:use_block_context()
+      return mapping_node
+
+    elseif state == FlowMappingParserState.ExpectKey then
+      return token, "Expected key; only scalars can be used"
+
+    elseif state == FlowMappingParserState.ExpectMapValueToken and token.type == TokenType.MapValue then
+      state = FlowMappingParserState.ExpectValue
+      return parser()
+
+    elseif state == FlowMappingParserState.ExpectMapValueToken then
+      return token, "Expected mapping indicator"
+
+    elseif state == FlowMappingParserState.ExpectValue and token.type == TokenType.PlainScalar then
+      mapping_node.content[#mapping_node.content].value = {
+        type = DocumentNode.Scalar,
+        content = token.text,
+      }
+      state = FlowMappingParserState.PostEntry
+      return parser()
+
+    elseif state == FlowMappingParserState.ExpectValue and (token.type == TokenType.MapEnd or token.type == TokenType.Collect) then
+      return token, "Map values cannot be empty"
+
+    elseif state == FlowMappingParserState.ExpectValue then
+      local node, err = dispatch_fn(token)
+      if err then return node, err end
+      mapping_node.content[#mapping_node.content].value = node
+      state = FlowMappingParserState.PostEntry
+      return parser()
+
+    elseif state == FlowMappingParserState.PostEntry and token.type == TokenType.Collect then
+      state = FlowMappingParserState.ExpectKey
+      return parser()
+
+    elseif state == FlowMappingParserState.PostEntry and token.type == TokenType.MapEnd then
+      state = FlowMappingParserState.Finished
+      tokeniser:use_block_context()
+      return mapping_node
+
+    elseif state == FlowMappingParserState.PostEntry then
+      return token, "Expected mapping entry separator"
+    end
+
+    if DEBUG then error "Unreachable" end
+  end
+
+  return parser()
+end
+
+-- Parse a YAML document at the head of the received token stream; if there are
+-- no parsing errors, return the result, otherwise return the erroneous token
+-- and the corresponding error message
 local function parse_document(token_stream)
   local token_stream = assert(token_stream)
   local parser, parse_token
@@ -1407,6 +1635,20 @@ local function parse_document(token_stream)
       accumulator = token_or_doc
       return parser(accumulator)
 
+    elseif token.type == TokenType.SeqBegin then
+      token_stream:push(token)
+      local token_or_doc, err = parse_flow_sequence(token_stream, parse_token)
+      if err then return token_or_doc, err end
+      accumulator = token_or_doc
+      return parser(accumulator)
+
+    elseif token.type == TokenType.MapBegin then
+      token_stream:push(token)
+      local token_or_doc, err = parse_flow_mapping(token_stream, parse_token)
+      if err then return token_or_doc, err end
+      accumulator = token_or_doc
+      return parser(accumulator)
+
     else
       token_stream:push(token)
       return accumulator or {}
@@ -1435,44 +1677,6 @@ local function parse_document(token_stream)
   end
 end
 
-
-
-
-
-
-
-
-
-
-
-
-local ParserContext = enum {
-  "Finished",
-  "AtRoot",
-  "DetermineBlockSequenceIndent",
-  "ExpectAnchorAlias",
-  "ExpectAnchorDefinition",
-  "ExpectEscapedScalar",
-  "ExpectMappingValue",
-  "ExpectMappingValueIndicator",
-  "ExpectSequenceEntry",
-  "ExpectUnescapedScalar",
-  "HandleMappingContinuation",
-  "HandleSequenceContinuation",
-  "InFlowSequence",
-  "InFlowMapping",
-  "ExpectDoubleQuote",
-  "ExpectSingleQuote",
-  "ExpectFlowMapValueIndicator",
-  "ExpectFlowMapValue",
-  "PostFlowMapValue",
-  "PostFlowSequenceEntry",
-  "ExpectFoldIndent",
-  "FoldedScalarParagraphStart",
-  "FoldedScalarIndentedParagraph",
-  "FoldedScalarParagraph",
-}
-
 if DEBUG then
   local _debug_restrict_accessor_tbl = {
     __index = function (t, k)
@@ -1485,833 +1689,12 @@ if DEBUG then
   -- debug accessor for enums
   setmetatable(TokenType, _debug_restrict_accessor_tbl)
   setmetatable(DocumentNode, _debug_restrict_accessor_tbl)
-  setmetatable(ParserContext, _debug_restrict_accessor_tbl)
   setmetatable(BlockSequenceParserState, _debug_restrict_accessor_tbl)
   setmetatable(AnchorParserState, _debug_restrict_accessor_tbl)
   setmetatable(SandwichParserState, _debug_restrict_accessor_tbl)
-end
-
--- Parser objects present a YAML document builder that accepts tokens from a
--- tokeniser (see Tokeniser) and manages the document context of that tokeniser
-local Parser = {}
-function Parser:new(source)
-  local tokeniser = Tokeniser:new(source)
-  local obj = {
-    tokeniser = tokeniser,
-    token_stream = tokeniser_stream_adaptor(tokeniser),
-    context = ParserContext.AtRoot,
-    document_tree = {},
-    node_stack = {},
-    current_indent = 0,
-    restore_context = nil,
-    current_anchor = nil,
-    anchor_definitions = {},
-    current_scalar_token = nil,
-    folded_indent = 0,
-  }
-  setmetatable(obj, {__index = self})
-  return obj
-end
-
-function Parser:set_context(context)
-  self.context, _ = dassert(context, "Not a member of ParserContext")
-end
-
--- Nest a child node within a parent and return the result
-local function adopt_node(parent, child)
-  if parent.type == DocumentNode.Sequence then
-    table.insert(parent.content, child)
-  elseif parent.type == DocumentNode.Mapping then
-    dassert(child.type == DocumentNode.MappingEntry)
-    table.insert(parent.content, child)
-  elseif parent.type == DocumentNode.Root then
-    parent.content = child
-  elseif parent.type == DocumentNode.MappingEntry then
-    parent.value = child
-  else
-    if TRACE then
-      print(string.format("parent DocumentNode.%s, child DocumentNode.%s", enum_to_string(DocumentNode, parent.type), enum_to_string(DocumentNode, child.type)))
-    end
-    error "Invalid token type for parent node"
-  end
-  return parent
-end
-
--- Return the indent of the node at the top of the node stack
-function Parser:get_last_node()
-  return dassert(self.node_stack[#self.node_stack])
-end
-
--- Pop the nodes of the stack and adopt them as child nodes until the indent
--- level of the top node in the stack matches the received indent
-function Parser:pop_stack_to_indent_level(indent)
-  local prev_indent = dassert(self:get_last_node().indent)
-  while indent ~= prev_indent do
-    local child = table.remove(self.node_stack)
-    if child.anchor_name then self.anchor_definitions[child.anchor_name] = child end
-    adopt_node(self:get_last_node(), child)
-    prev_indent = dassert(self:get_last_node().indent)
-  end
-end
-
--- Pop the node at the top of the stack and adopt it as the child of the node
--- that used to be below it in the stack
-function Parser:pop_and_adopt()
-  local child = table.remove(self.node_stack)
-  if child.anchor_name then self.anchor_definitions[child.anchor_name] = child end
-  adopt_node(self:get_last_node(), child)
-end
-
--- Push a node onto the parser stack, combining the stack if the indent of the
--- received node is less than that at the top of the stack
-function Parser:push_node_to_stack(node)
-  if self.current_anchor then
-    node.anchor_name = self.current_anchor
-    self.current_anchor = nil
-  end
-  if #self.node_stack == 0 then self.node_stack[1] = node; return end
-  table.insert(self.node_stack, node)
-end
-
--- Repeatedly combine the stack until only one node is left, then assign the
--- result to the parser document tree
-function Parser:pop_all_nodes()
-  while #self.node_stack >= 2 do
-    local child = table.remove(self.node_stack)
-    if child.anchor_name then self.anchor_definitions[child.anchor_name] = child end
-    adopt_node(self:get_last_node(), child)
-  end
-  self.document_tree = {
-    type = DocumentNode.Root,
-    content = table.remove(self.node_stack) or {}
-  }
-end
-
--- Fold lines according to folded scalar rules
-local function fold_lines(lines)
-  local nlines = #lines
-  if nlines == 0 then return "" end
-  if nlines == 1 then return lines[1] end
-  local text = lines[1]
-  local was_last_indented = false
-  for i = 2, nlines do
-    local l = lines[i]
-    if l:find("^ ") then
-      text = text .. "\n" .. l
-      was_last_indented = true
-    elseif l:find("^$") then
-      text = text .. "\n"
-    elseif was_last_indented then
-      text = text .. "\n" .. l
-      was_last_indented = false
-    elseif text:find("\n$") then
-      text = text .. l
-    else
-      text = text .. " " .. l
-    end
-  end
-  return text
-end
-
-if DEBUG then
-  M.fold_lines = fold_lines
-end
-
--- Fold the lines table in the received token to its text field and return the result
-local function fold_lines_in_token(token)
-  token.text = fold_lines(dassert(token.lines))
-  return token
-end
-
--- TODO test TokenType coverage
--- TODO test ParserContext coverage
--- TODO better error handling
-function Parser:parse_token(token)
-  local ttype = dassert(token.type)
-  if self.context == ParserContext.Finished then return end
-
-  if TRACE then
-    print("TRACE: " .. print_token(token))
-    print("TRACE: " .. enum_to_string(ParserContext, self.context))
-  end
-
-  if self.context == ParserContext.AtRoot then
-    if ttype == TokenType.BlockIndent then
-      self.current_indent = dassert(token.indent)
-      return
-
-    elseif ttype == TokenType.DocumentEnd then
-      self:pop_all_nodes()
-      return self:set_context(ParserContext.Finished)
-
-    elseif ttype == TokenType.SingleQuote then
-      self.restore_context = self.context
-      return self:set_context(ParserContext.ExpectUnescapedScalar)
-
-    elseif ttype == TokenType.DoubleQuote then
-      self.restore_context = self.context
-      return self:set_context(ParserContext.ExpectEscapedScalar)
-
-    elseif ttype == TokenType.Folded then
-      self.tokeniser:use_folded_context()
-      self.restore_context = self.context
-      return self:set_context(ParserContext.ExpectFoldIndent)
-
-    elseif ttype == TokenType.MapValue then
-      local key_node = dassert(table.remove(self.node_stack))
-      self:push_node_to_stack{
-        type = DocumentNode.Mapping,
-        content = {},
-        indent = self.current_indent,
-        _token = token,
-      }
-      self:push_node_to_stack{
-        type = DocumentNode.MappingEntry,
-        key = key_node,
-        value = {},
-        indent = self.current_indent,
-        _token = token,
-      }
-      return self:set_context(ParserContext.ExpectMappingValue)
-
-    elseif ttype == TokenType.SeqBegin then
-      self:push_node_to_stack{
-        type = DocumentNode.Sequence,
-        content = {},
-        indent = self.current_indent,
-        _restore_context = self.context,
-        _token = token,
-      }
-      self.tokeniser:use_flow_context()
-      return self:set_context(ParserContext.InFlowSequence)
-
-    elseif ttype == TokenType.MapBegin then
-      self:push_node_to_stack{
-        type = DocumentNode.Mapping,
-        content = {},
-        indent = self.current_indent,
-        _restore_context = self.context,
-        _token = token,
-      }
-      self.tokeniser:use_flow_context()
-      return self:set_context(ParserContext.InFlowMapping)
-
-    elseif ttype == TokenType.Anchor then
-      self.restore_context = self.context
-      return self:set_context(ParserContext.ExpectAnchorDefinition)
-
-    elseif ttype == TokenType.Alias then
-      self.restore_context = self.context
-      return self:set_context(ParserContext.ExpectAnchorAlias)
-
-    elseif ttype == TokenType.AnchorName then
-      local node = self:get_last_node()
-      dassert(node.anchor_name == token.text)
-      return
-
-    elseif ttype == TokenType.Seq then
-      dassert(#self.node_stack == 0, "Unexpected token")
-      self:push_node_to_stack{
-        type = DocumentNode.Sequence,
-        content = {},
-        indent = self.current_indent,
-        child_indent = 0,
-        _token = token,
-      }
-      return self:set_context(ParserContext.DetermineBlockSequenceIndent)
-
-    elseif is_scalar_token(token) then
-      dassert(#self.node_stack == 0, "Unexpected token")
-      self:push_node_to_stack{
-        type = DocumentNode.Scalar,
-        content = dassert(token.text),
-        indent = self.current_indent,
-        _token = token,
-      }
-      return
-    end
-
-  elseif self.context == ParserContext.DetermineBlockSequenceIndent then
-    if ttype == TokenType.BlockIndent then
-      self.current_indent = dassert(token.indent)
-      return
-    end
-
-    dassert(#self.node_stack >= 1)
-    local parent = self:get_last_node()
-    dassert(parent.type == DocumentNode.Sequence)
-    dassert(self.current_indent >= parent.indent, "Ambiguous indentation")
-    self.current_indent = (self.current_indent == parent.indent) and (dassert(token.col) - 1) or self.current_indent
-    parent.child_indent = self.current_indent
-    self.token_stream:push(token)
-    return self:set_context(ParserContext.ExpectSequenceEntry)
-
-  elseif self.context == ParserContext.ExpectSequenceEntry then
-    if is_scalar_token(token) then
-      local parent = dassert(self:get_last_node())
-      self.current_indent = (self.current_indent == parent.indent) and (dassert(token.col) - 1) or self.current_indent
-      dassert(self.current_indent == parent.child_indent, "Ambiguous indentation")
-      self:push_node_to_stack{
-        type = DocumentNode.Scalar,
-        content = dassert(token.text),
-        indent = self.current_indent,
-        _token = token,
-      }
-      return self:set_context(ParserContext.HandleSequenceContinuation)
-
-    elseif ttype == TokenType.Anchor then
-      self.restore_context = self.context
-      return self:set_context(ParserContext.ExpectAnchorDefinition)
-
-    elseif ttype == TokenType.Alias then
-      self.restore_context = self.context
-      return self:set_context(ParserContext.ExpectAnchorAlias)
-
-    elseif ttype == TokenType.AnchorName then
-      local node = self:get_last_node()
-      dassert(node.anchor_name == token.text)
-      return self:set_context(ParserContext.HandleSequenceContinuation)
-
-    elseif ttype == TokenType.SeqBegin then
-      error "Not implemented"
-
-    elseif ttype == TokenType.MapBegin then
-      error "Not implemented"
-
-    else
-      error(string.format("Token at line %d, column %d is disallowed", token.line or 0, token.col or 0))
-    end
-
-  elseif self.context == ParserContext.HandleSequenceContinuation then
-    if ttype == TokenType.BlockIndent then
-      self.current_indent = dassert(token.indent)
-      return
-
-    elseif ttype == TokenType.DocumentEnd then
-      self:pop_all_nodes()
-      return self:set_context(ParserContext.Finished)
-
-    elseif ttype == TokenType.MapValue then
-      local key_node = dassert(table.remove(self.node_stack))
-      self:push_node_to_stack{
-        type = DocumentNode.Mapping,
-        content = {},
-        indent = self.current_indent,
-        _token = token,
-      }
-      self:push_node_to_stack{
-        type = DocumentNode.MappingEntry,
-        key = key_node,
-        value = {},
-        indent = self.current_indent,
-        _token = token,
-      }
-      return self:set_context(ParserContext.ExpectMappingValue)
-
-    elseif ttype == TokenType.Seq then
-      local parent = dassert(self:get_last_node())
-      if parent.type == DocumentNode.Scalar then
-        self:pop_and_adopt()
-        parent = dassert(self:get_last_node())
-      end
-
-      dassert(self.current_indent <= parent.indent, "Ambiguous indentation")
-      if self.current_indent == parent.indent then
-        return self:set_context(ParserContext.ExpectSequenceEntry)
-      else
-        self.token_stream:push(token)
-        self:pop_stack_to_indent_level(self.current_indent)
-        parent = dassert(self:get_last_node())
-
-        if parent.type == DocumentNode.Sequence then
-          return self:set_context(ParserContext.HandleSequenceContinuation)
-        elseif parent.type == DocumentNode.Mapping then
-          return self:set_context(ParserContext.HandleMappingContinuation)
-        elseif parent.type == DocumentNode.MappingEntry then
-          return self:set_context(ParserContext.HandleMappingContinuation)
-        elseif parent.type == DocumentNode.Root then
-          return self:set_context(ParserContext.AtRoot)
-        else
-          error "Invalid node stack"
-        end
-      end
-
-    else
-      local parent = dassert(self:get_last_node())
-      if self.current_indent >= parent.indent then error "Unexpected token in sequnce" end
-      self:pop_stack_to_indent_level(self.current_indent)
-      parent = dassert(self:get_last_node())
-      self.token_stream:push(token)
-
-      if parent.type == DocumentNode.Sequence then
-        return self:set_context(ParserContext.HandleSequenceContinuation)
-      elseif parent.type == DocumentNode.Mapping then
-        return self:set_context(ParserContext.HandleMappingContinuation)
-      elseif parent.type == DocumentNode.MappingEntry then
-        return self:set_context(ParserContext.HandleMappingContinuation)
-      elseif parent.type == DocumentNode.Root then
-        return self:set_context(ParserContext.AtRoot)
-      else
-        error "Invalid node stack"
-      end
-    end
-
-  elseif self.context == ParserContext.ExpectMappingValue then
-    if ttype == TokenType.BlockIndent then
-      self.current_indent = dassert(token.indent)
-      return
-
-    elseif ttype == TokenType.SingleQuote then
-      self.restore_context = self.context
-      return self:set_context(ParserContext.ExpectUnescapedScalar)
-
-    elseif ttype == TokenType.DoubleQuote then
-      self.restore_context = self.context
-      return self:set_context(ParserContext.ExpectEscapedScalar)
-
-    elseif ttype == TokenType.Folded then
-      self.tokeniser:use_folded_context()
-      self.restore_context = self.context
-      return self:set_context(ParserContext.ExpectFoldIndent)
-
-    elseif ttype == TokenType.MapValue then
-      error "Not implemented"
-
-    elseif ttype == TokenType.SeqBegin then
-      self:push_node_to_stack{
-        type = DocumentNode.Sequence,
-        content = {},
-        indent = self.current_indent,
-        _restore_context = ParserContext.HandleMappingContinuation,
-        _token = token,
-      }
-      self.tokeniser:use_flow_context()
-      return self:set_context(ParserContext.InFlowSequence)
-
-    elseif ttype == TokenType.MapBegin then
-      self:push_node_to_stack{
-        type = DocumentNode.Mapping,
-        content = {},
-        indent = self.current_indent,
-        _restore_context = ParserContext.HandleMappingContinuation,
-        _token = token,
-      }
-      self.tokeniser:use_flow_context()
-      return self:set_context(ParserContext.InFlowMapping)
-
-    elseif ttype == TokenType.Anchor then
-      self.restore_context = self.context
-      return self:set_context(ParserContext.ExpectAnchorDefinition)
-
-    elseif ttype == TokenType.Alias then
-      self.restore_context = self.context
-      return self:set_context(ParserContext.ExpectAnchorAlias)
-
-    elseif ttype == TokenType.Alias then
-      local node = self:get_last_node()
-      dassert(node.anchor_name == token.text)
-      return self:set_context(ParserContext.HandleMappingContinuation)
-
-    elseif ttype == TokenType.Seq then
-      self:push_node_to_stack{
-        type = DocumentNode.Sequence,
-        content = {},
-        indent = self.current_indent,
-        child_indent = 0,
-        _token = token,
-      }
-      return self:set_context(ParserContext.DetermineBlockSequenceIndent)
-
-    elseif is_scalar_token(token) then
-      self:push_node_to_stack{
-        type = DocumentNode.Scalar,
-        content = dassert(token.text),
-        indent = self.current_indent,
-        _token = token,
-      }
-      return self:set_context(ParserContext.HandleMappingContinuation)
-
-    else
-      error "Expected value for mapping"
-    end
-
-  elseif self.context == ParserContext.HandleMappingContinuation then
-    if ttype == TokenType.BlockIndent then
-      self.current_indent = dassert(token.indent)
-      return
-
-    elseif ttype == TokenType.DocumentEnd then
-      self:pop_all_nodes()
-      return self:set_context(ParserContext.Finished)
-
-    elseif ttype == TokenType.MapValue then
-      local key_node = dassert(table.remove(self.node_stack))
-      self:push_node_to_stack{
-        type = DocumentNode.Mapping,
-        indent = self.current_indent,
-        content = {},
-        _token = token,
-      }
-      self:push_node_to_stack{
-        type = DocumentNode.MappingEntry,
-        indent = self.current_indent,
-        key = key_node,
-        value = {},
-        _token = token,
-      }
-      return self:set_context(ParserContext.ExpectMappingValue)
-
-    elseif is_scalar_token(token) then
-      local parent = dassert(self:get_last_node())
-      if parent.type == DocumentNode.Scalar then
-        self:pop_and_adopt()
-        parent = dassert(self:get_last_node())
-      end
-
-      if parent.type == DocumentNode.MappingEntry then
-        self:pop_and_adopt()
-        parent = dassert(self:get_last_node())
-      end
-
-      dassert(self.current_indent <= parent.indent, "Ambiguous indentation")
-      if self.current_indent == parent.indent then
-        self:push_node_to_stack{
-          type = DocumentNode.MappingEntry,
-          key = {
-            type = DocumentNode.Scalar,
-            content = dassert(token.text),
-            indent = self.current_indent,
-            _token = token,
-          },
-          value = {},
-          indent = self.current_indent,
-        }
-        return self:set_context(ParserContext.ExpectMappingValueIndicator)
-
-      else
-        self.token_stream:push(token)
-        self:pop_and_adopt(self.current_indent)
-        parent = dassert(self:get_last_node())
-        if parent.type == DocumentNode.Sequence then
-          return self:set_context(ParserContext.HandleSequenceContinuation)
-        elseif parent.type == DocumentNode.MappingEntry then
-          return self:set_context(ParserContext.HandleMappingContinuation)
-        elseif parent.type == DocumentNode.Root then
-          return self:set_context(ParserContext.AtRoot)
-        else error "Invalid node stack"
-        end
-      end
-
-    else
-      local parent = dassert(self:get_last_node())
-      if self.current_indent >= parent.indent then error "Unexpected token after mapping" end
-      self:pop_stack_to_indent_level(self.current_indent)
-      parent = dassert(self:get_last_node())
-      self.token_stream:push(token)
-
-      if parent.type == DocumentNode.Sequence then
-        return self:set_context(ParserContext.HandleSequenceContinuation)
-      elseif parent.type == DocumentNode.Mapping then
-        return self:set_context(ParserContext.HandleMappingContinuation)
-      elseif parent.type == DocumentNode.MappingEntry then
-        return self:set_context(ParserContext.HandleMappingContinuation)
-      elseif parent.type == DocumentNode.Root then
-        return self:set_context(ParserContext.AtRoot)
-      else error "Invalid node stack"
-      end
-    end
-
-  elseif self.context == ParserContext.ExpectMappingValueIndicator then
-    dassert(ttype == TokenType.MapValue)
-    return self:set_context(ParserContext.ExpectMappingValue)
-
-  elseif self.context == ParserContext.ExpectAnchorAlias then
-    dassert(ttype == TokenType.AnchorName, "Expected anchor name")
-    local node = self.anchor_definitions[dassert(token.text)]
-    if not node then error(string.format("Undefined anchor: %s", token.text)) end
-    self:push_node_to_stack(node)
-    self.token_stream:push(token)
-    local restore_context = dassert(self.restore_context)
-    self.restore_context = nil
-    return self:set_context(restore_context)
-
-  elseif self.context == ParserContext.ExpectAnchorDefinition then
-    dassert(ttype == TokenType.AnchorName, "Expected anchor name")
-    self.current_anchor = dassert(token.text)
-    local restore_context = dassert(self.restore_context)
-    self.restore_context = nil
-    return self:set_context(restore_context)
-
-  elseif self.context == ParserContext.ExpectEscapedScalar then
-    dassert(ttype == TokenType.EscapedScalar)
-    self.current_scalar_token = token
-    return self:set_context(ParserContext.ExpectDoubleQuote)
-
-  elseif self.context == ParserContext.ExpectDoubleQuote then
-    assert(ttype == TokenType.DoubleQuote)
-    self.token_stream:push(self.current_scalar_token)
-    self.current_scalar_token = nil
-    local restore_context = self.restore_context
-    self.restore_context = nil
-    return self:set_context(restore_context)
-
-  elseif self.context == ParserContext.ExpectUnescapedScalar then
-    assert(ttype == TokenType.UnescapedScalar)
-    self.current_scalar_token = token
-    return self:set_context(ParserContext.ExpectSingleQuote)
-
-  elseif self.context == ParserContext.ExpectSingleQuote then
-    assert(ttype == TokenType.SingleQuote)
-    self.token_stream:push(self.current_scalar_token)
-    self.current_scalar_token = nil
-    local restore_context = self.restore_context
-    self.restore_context = nil
-    return self:set_context(restore_context)
-
-  elseif self.context == ParserContext.InFlowSequence then
-    if ttype == TokenType.DocumentEnd then
-      error "Expected end of sequence indicator"
-
-    elseif ttype == TokenType.SingleQuote then
-      error "Not implemented"
-
-    elseif ttype == TokenType.DoubleQuote then
-      error "Not implemented"
-
-    elseif ttype == TokenType.SeqBegin then
-      self:push_node_to_stack{
-        type = DocumentNode.Sequence,
-        content = {},
-        _token = token,
-        _restore_context = ParserContext.PostFlowSequenceEntry,
-      }
-      return self:set_context(ParserContext.InFlowSequence)
-
-    elseif ttype == TokenType.SeqEnd then
-      local parent = dassert(self:get_last_node())
-      return self:set_context(dassert(parent._restore_context))
-
-    elseif ttype == TokenType.MapBegin then
-      self:push_node_to_stack{
-        type = DocumentNode.Mapping,
-        content = {},
-        _token = token,
-        _restore_context = ParserContext.PostFlowSequenceEntry,
-      }
-      return self:set_context(ParserContext.InFlowMapping)
-
-    elseif ttype == TokenType.MapEnd then
-      error "Unexpected end of mapping indicator in sequence"
-
-    elseif ttype == TokenType.Collect then
-      error "Expected a value; got a separator"
-
-    elseif ttype == TokenType.Anchor then
-      error "Not implemented"
-
-    elseif ttype == TokenType.Alias then
-      error "Not implemented"
-
-    elseif is_scalar_token(token) then
-      self:push_node_to_stack{
-        type = DocumentNode.Scalar,
-        content = dassert(token.text),
-        _token = token,
-      }
-      return self:set_context(ParserContext.PostFlowSequenceEntry)
-
-    else error "Unexpected token"
-    end
-
-  elseif self.context == ParserContext.PostFlowSequenceEntry then
-    if ttype == TokenType.SeqEnd then
-      self.token_stream:push(token)
-      self.token_stream:push{ type = TokenType.Collect, }
-      return
-
-    elseif ttype == TokenType.Collect then
-      self:pop_and_adopt()
-      return self:set_context(ParserContext.InFlowSequence)
-
-    else error "Unexpected token"
-    end
-
-  elseif self.context == ParserContext.InFlowMapping then
-    if ttype == TokenType.DocumentEnd then
-      error "Expected end of sequence indicator"
-
-    elseif ttype == TokenType.SingleQuote then
-      error "Not implemented"
-
-    elseif ttype == TokenType.DoubleQuote then
-      error "Not implemented"
-
-    elseif ttype == TokenType.SeqEnd then
-      error "Unexpected end of sequence indicator in mapping"
-
-    elseif ttype == TokenType.MapEnd then
-      local parent = dassert(self:get_last_node())
-      return self:set_context(dassert(parent._restore_context))
-
-    elseif is_scalar_token(token) then
-      self:push_node_to_stack{
-        type = DocumentNode.MappingEntry,
-        key = {
-          type = DocumentNode.Scalar,
-          content = dassert(token.text),
-          _token = token,
-        },
-        value = {},
-      }
-      return self:set_context(ParserContext.ExpectFlowMapValueIndicator)
-
-    else error "Unexpected token; note that only scalars can be used as mapping keys"
-    end
-
-  elseif self.context == ParserContext.ExpectFlowMapValueIndicator then
-    if ttype ~= TokenType.MapValue then error "Expected mapping indicator" end
-    return self:set_context(ParserContext.ExpectFlowMapValue)
-
-  elseif self.context == ParserContext.ExpectFlowMapValue then
-    if ttype == TokenType.SeqBegin then
-      self:push_node_to_stack{
-        type = DocumentNode.Sequence,
-        content = {},
-        _token = token,
-        _restore_context = ParserContext.PostFlowMapValue,
-      }
-      return self:set_context(ParserContext.InFlowSequence)
-
-    elseif ttype == TokenType.MapBegin then
-      self:push_node_to_stack{
-        type = DocumentNode.Mapping,
-        content = {},
-        _token = token,
-        _restore_context = ParserContext.PostFlowMapValue,
-      }
-      return self:set_context(ParserContext.InFlowMapping)
-
-    elseif ttype == TokenType.Anchor then
-      error "Not implemented"
-
-    elseif ttype == TokenType.Alias then
-      error "Not implemented"
-
-    elseif is_scalar_token(token) then
-      self:push_node_to_stack{
-        type = DocumentNode.Scalar,
-        content = dassert(token.text),
-        _token = token,
-      }
-      return self:set_context(ParserContext.PostFlowMapValue)
-
-    else error "Unexpected token"
-    end
-
-  elseif self.context == ParserContext.PostFlowMapValue then
-    if ttype == TokenType.Collect then
-      self:pop_and_adopt()
-      self:pop_and_adopt()
-      return self:set_context(ParserContext.InFlowMapping)
-
-    elseif ttype == TokenType.MapEnd then
-      self.token_stream:push(token)
-      self.token_stream:push{ type = TokenType.Collect, }
-      return
-
-    else error "Unexpected token"
-    end
-
-  -- folded token parsing behaves differently to the rest of the function so
-  -- maybe could be its own thing
-  elseif self.context == ParserContext.ExpectFoldIndent then
-    if ttype == TokenType.FoldNewline then return end
-    if ttype ~= TokenType.FoldIndent then error "Expected indented line after fold indicator" end
-    self.current_scalar_token = {
-      type = TokenType.PlainScalar,
-      indent = self.current_indent,
-      lines = {},
-    }
-    self.current_indent = dassert(token.indent)
-    return self:set_context(ParserContext.FoldedScalarParagraph)
-
-  elseif self.context == ParserContext.FoldedScalarParagraphStart then
-    if ttype == TokenType.FoldIndent then
-      self.current_indent = dassert(token.indent)
-      if self.current_indent > 0 then
-        return self:set_context(ParserContext.FoldedScalarIndentedParagraph)
-      else
-        return self:set_context(ParserContext.FoldedScalarParagraph)
-      end
-
-    elseif ttype == TokenType.FoldLine then
-      error "Expected indent token before line"
-
-    elseif ttype == TokenType.FoldNewline then
-      return table.insert(self.current_scalar_token.lines, "")
-
-    elseif ttype == TokenType.FoldEnd then
-      self.tokeniser:use_block_context()
-      self.current_indent = self.current_scalar_token.indent
-      self.token_stream:push(fold_lines_in_token(self.current_scalar_token))
-      local restore_context = dassert(self.restore_context)
-      self.restore_context = nil
-      return self:set_context(restore_context)
-
-    elseif DEBUG and ttype == TokenType.DocumentEnd then return
-    elseif DEBUG then error "Unreachable"
-    end
-
-  elseif self.context == ParserContext.FoldedScalarIndentedParagraph then
-    if ttype == TokenType.FoldIndent then
-      self.current_indent = dassert(token.indent)
-      return
-
-    elseif ttype == TokenType.FoldLine then
-      table.insert(self.current_scalar_token.lines, string.rep(" ", self.current_indent) .. dassert(token.text))
-      return
-
-    elseif ttype == TokenType.FoldNewline then
-      table.insert(self.current_scalar_token.lines, "")
-      return self:set_context(ParserContext.FoldedScalarParagraphStart)
-
-    elseif ttype == TokenType.FoldEnd then
-      self.tokeniser:use_block_context()
-      self.current_indent = self.current_scalar_token.indent
-      self.token_stream:push(fold_lines_in_token(self.current_scalar_token))
-      local restore_context = dassert(self.restore_context)
-      self.restore_context = nil
-      return self:set_context(restore_context)
-
-    elseif DEBUG and ttype == TokenType.DocumentEnd then return
-    elseif DEBUG then error "Unreachable"
-    end
-
-  elseif self.context == ParserContext.FoldedScalarParagraph then
-    if ttype == TokenType.FoldIndent then return
-
-    elseif ttype == TokenType.FoldLine then
-      table.insert(self.current_scalar_token.lines, dassert(token.text))
-      return
-
-    elseif ttype == TokenType.FoldNewline then
-      table.insert(self.current_scalar_token.lines, "")
-      return self:set_context(ParserContext.FoldedScalarParagraphStart)
-
-    elseif ttype == TokenType.FoldEnd then
-      self.tokeniser:use_block_context()
-      self.current_indent = self.current_scalar_token.indent
-      self.token_stream:push(fold_lines_in_token(self.current_scalar_token))
-      local restore_context = dassert(self.restore_context)
-      self.restore_context = nil
-      return self:set_context(restore_context)
-
-    elseif DEBUG and ttype == TokenType.DocumentEnd then return
-    elseif DEBUG then error "Unreachable"
-    end
-  end
-
-  if DEBUG then error "Unreachable" end
+  setmetatable(FoldedScalarParserState, _debug_restrict_accessor_tbl)
+  setmetatable(FlowSequenceParserState, _debug_restrict_accessor_tbl)
+  setmetatable(FlowMappingParserState, _debug_restrict_accessor_tbl)
 end
 
 -- Module Exports
@@ -2328,9 +1711,7 @@ M.parse_block_mapping  = parse_block_mapping
 M.parse_document       = parse_document
 
 if DEBUG then
-  M.TokeniserState           = TokeniserState
-  M.BlockSequenceParserState = BlockSequenceParserState
-  M.ParserContext            = ParserContext
+  M.TokeniserState = TokeniserState
 
   M.print_tokeniser     = print_tokeniser
   M.print_token         = print_token
@@ -2338,3 +1719,4 @@ if DEBUG then
 end
 
 return M
+

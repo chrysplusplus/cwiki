@@ -1291,216 +1291,215 @@ function M.test_unescaped_scalar_document(testrun)
 end
 
 function M.test_flow_sequence_document(testrun)
-  return common.dummy_test(testrun)
-  -- local source = "list: [item 1, item 2, item 3]"
-  -- local expected = {
-  --   type = yaml.DocumentNode.Root,
-  --   content = {
-  --     type = yaml.DocumentNode.Mapping,
-  --     indent = 0,
-  --     content = {
-  --       {
-  --         type = yaml.DocumentNode.MappingEntry,
-  --         indent = 0,
-  --         key = {
-  --           type = yaml.DocumentNode.Scalar,
-  --           indent = 0,
-  --           content = "list",
-  --         },
-  --         value = {
-  --           type = yaml.DocumentNode.Sequence,
-  --           indent = 0,
-  --           content = {
-  --             {
-  --               type = yaml.DocumentNode.Scalar,
-  --               content = "item 1",
-  --             },
-  --             {
-  --               type = yaml.DocumentNode.Scalar,
-  --               content = "item 2",
-  --             },
-  --             {
-  --               type = yaml.DocumentNode.Scalar,
-  --               content = "item 3",
-  --             },
-  --           },
-  --         },
-  --       },
-  --     },
-  --   },
-  -- }
-  -- local document = generate_document(source)
-  -- local status, msg = check_document(expected, document)
-  -- return test_result(testrun, status, msg)
+  local source = "list: [item 1, item 2, item 3]"
+  local expected = {
+    type = yaml.DocumentNode.Root,
+    content = {
+      type = yaml.DocumentNode.Mapping,
+      indent = 0,
+      content = {
+        {
+          type = yaml.DocumentNode.MappingEntry,
+          indent = 0,
+          key = {
+            type = yaml.DocumentNode.Scalar,
+            indent = 0,
+            content = "list",
+          },
+          value = {
+            type = yaml.DocumentNode.Sequence,
+            indent = 0,
+            content = {
+              {
+                type = yaml.DocumentNode.Scalar,
+                content = "item 1",
+              },
+              {
+                type = yaml.DocumentNode.Scalar,
+                content = "item 2",
+              },
+              {
+                type = yaml.DocumentNode.Scalar,
+                content = "item 3",
+              },
+            },
+          },
+        },
+      },
+    },
+  }
+  local document = generate_document_2(source)
+  local status, msg = check_document(expected, document)
+  return test_result(testrun, status, msg)
 end
 
 function M.test_flow_mapping_document(testrun)
-  return common.dummy_test(testrun)
-  -- local source = "stuff: {key 1: value 1, key 2: value 2}"
-  -- local expected = {
-  --   type = yaml.DocumentNode.Root,
-  --   content = {
-  --     type = yaml.DocumentNode.Mapping,
-  --     indent = 0,
-  --     content = {
-  --       {
-  --         type = yaml.DocumentNode.MappingEntry,
-  --         indent = 0,
-  --         key = {
-  --           type = yaml.DocumentNode.Scalar,
-  --           indent = 0,
-  --           content = "stuff",
-  --         },
-  --         value = {
-  --           type = yaml.DocumentNode.Mapping,
-  --           indent = 0,
-  --           content = {
-  --             {
-  --               type = yaml.DocumentNode.MappingEntry,
-  --               key = {
-  --                 type = yaml.DocumentNode.Scalar,
-  --                 content = "key 1",
-  --               },
-  --               value = {
-  --                 type = yaml.DocumentNode.Scalar,
-  --                 content = "value 1",
-  --               },
-  --             },
-  --             {
-  --               type = yaml.DocumentNode.MappingEntry,
-  --               key = {
-  --                 type = yaml.DocumentNode.Scalar,
-  --                 content = "key 2",
-  --               },
-  --               value = {
-  --                 type = yaml.DocumentNode.Scalar,
-  --                 content = "value 2",
-  --               },
-  --             },
-  --           },
-  --         },
-  --       },
-  --     },
-  --   },
-  -- }
-  -- local document = generate_document(source)
-  -- local status, msg = check_document(expected, document)
-  -- return test_result(testrun, status, msg)
+  local source = "stuff: {key 1: value 1, key 2: value 2}"
+  local expected = {
+    type = yaml.DocumentNode.Root,
+    content = {
+      type = yaml.DocumentNode.Mapping,
+      indent = 0,
+      content = {
+        {
+          type = yaml.DocumentNode.MappingEntry,
+          indent = 0,
+          key = {
+            type = yaml.DocumentNode.Scalar,
+            indent = 0,
+            content = "stuff",
+          },
+          value = {
+            type = yaml.DocumentNode.Mapping,
+            indent = 0,
+            content = {
+              {
+                type = yaml.DocumentNode.MappingEntry,
+                key = {
+                  type = yaml.DocumentNode.Scalar,
+                  content = "key 1",
+                },
+                value = {
+                  type = yaml.DocumentNode.Scalar,
+                  content = "value 1",
+                },
+              },
+              {
+                type = yaml.DocumentNode.MappingEntry,
+                key = {
+                  type = yaml.DocumentNode.Scalar,
+                  content = "key 2",
+                },
+                value = {
+                  type = yaml.DocumentNode.Scalar,
+                  content = "value 2",
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  }
+  local document, err = generate_document_2(source)
+  if err then return report_fail(testrun, err) end
+  local status, msg = check_document(expected, document)
+  return test_result(testrun, status, msg)
 end
 
 function M.test_nested_flow_document(testrun)
-  return common.dummy_test(testrun)
-  -- local source = "more stuff: {intro: [no, {one: 1}, [knows], {}, [], ], outro: {count: 2, phenome: try}}"
-  -- local expected = {
-  --   type = yaml.DocumentNode.Root,
-  --   content = {
-  --     type = yaml.DocumentNode.Mapping,
-  --     indent = 0,
-  --     content = {
-  --       {
-  --         type = yaml.DocumentNode.MappingEntry,
-  --         indent = 0,
-  --         key = {
-  --           type = yaml.DocumentNode.Scalar,
-  --           indent = 0,
-  --           content = "more stuff",
-  --         },
-  --         value = {
-  --           type = yaml.DocumentNode.Mapping,
-  --           indent = 0,
-  --           content = {
-  --             {
-  --               type = yaml.DocumentNode.MappingEntry,
-  --               key = {
-  --                 type = yaml.DocumentNode.Scalar,
-  --                 content = "intro",
-  --               },
-  --               value = {
-  --                 type = yaml.DocumentNode.Sequence,
-  --                 content = {
-  --                   {
-  --                     type = yaml.DocumentNode.Scalar,
-  --                     content = "no",
-  --                   },
-  --                   {
-  --                     type = yaml.DocumentNode.Mapping,
-  --                     content = {
-  --                       {
-  --                         type = yaml.DocumentNode.MappingEntry,
-  --                         key = {
-  --                           type = yaml.DocumentNode.Scalar,
-  --                           content = "one",
-  --                         },
-  --                         value = {
-  --                           type = yaml.DocumentNode.Scalar,
-  --                           content = "1",
-  --                         },
-  --                       },
-  --                     },
-  --                   },
-  --                   {
-  --                     type = yaml.DocumentNode.Sequence,
-  --                     content = {
-  --                       {
-  --                         type = yaml.DocumentNode.Scalar,
-  --                         content = "knows"
-  --                       },
-  --                     },
-  --                   },
-  --                   {
-  --                     type = yaml.DocumentNode.Mapping,
-  --                     content = {},
-  --                   },
-  --                   {
-  --                     type = yaml.DocumentNode.Sequence,
-  --                     content = {},
-  --                   },
-  --                 },
-  --               },
-  --             },
-  --             {
-  --               type = yaml.DocumentNode.MappingEntry,
-  --               key = {
-  --                 type = yaml.DocumentNode.Scalar,
-  --                 content = "outro",
-  --               },
-  --               value = {
-  --                 type = yaml.DocumentNode.Mapping,
-  --                 content = {
-  --                   {
-  --                     type = yaml.DocumentNode.MappingEntry,
-  --                     key = {
-  --                       type = yaml.DocumentNode.Scalar,
-  --                       content = "count",
-  --                     },
-  --                     value = {
-  --                       type = yaml.DocumentNode.Scalar,
-  --                       content = "2",
-  --                     },
-  --                   },
-  --                   {
-  --                     type = yaml.DocumentNode.MappingEntry,
-  --                     key = {
-  --                       type = yaml.DocumentNode.Scalar,
-  --                       content = "phenome",
-  --                     },
-  --                     value = {
-  --                       type = yaml.DocumentNode.Scalar,
-  --                       content = "try",
-  --                     },
-  --                   },
-  --                 },
-  --               },
-  --             },
-  --           },
-  --         },
-  --       },
-  --     },
-  --   },
-  -- }
-  -- local document = generate_document(source)
-  -- local status, err = check_document(expected, document)
-  -- return test_result(testrun, status, err)
+  local source = "more stuff: {intro: [no, {one: 1}, [knows], {}, [], ], outro: {count: 2, phenome: try}}"
+  local expected = {
+    type = yaml.DocumentNode.Root,
+    content = {
+      type = yaml.DocumentNode.Mapping,
+      indent = 0,
+      content = {
+        {
+          type = yaml.DocumentNode.MappingEntry,
+          indent = 0,
+          key = {
+            type = yaml.DocumentNode.Scalar,
+            indent = 0,
+            content = "more stuff",
+          },
+          value = {
+            type = yaml.DocumentNode.Mapping,
+            indent = 0,
+            content = {
+              {
+                type = yaml.DocumentNode.MappingEntry,
+                key = {
+                  type = yaml.DocumentNode.Scalar,
+                  content = "intro",
+                },
+                value = {
+                  type = yaml.DocumentNode.Sequence,
+                  content = {
+                    {
+                      type = yaml.DocumentNode.Scalar,
+                      content = "no",
+                    },
+                    {
+                      type = yaml.DocumentNode.Mapping,
+                      content = {
+                        {
+                          type = yaml.DocumentNode.MappingEntry,
+                          key = {
+                            type = yaml.DocumentNode.Scalar,
+                            content = "one",
+                          },
+                          value = {
+                            type = yaml.DocumentNode.Scalar,
+                            content = "1",
+                          },
+                        },
+                      },
+                    },
+                    {
+                      type = yaml.DocumentNode.Sequence,
+                      content = {
+                        {
+                          type = yaml.DocumentNode.Scalar,
+                          content = "knows"
+                        },
+                      },
+                    },
+                    {
+                      type = yaml.DocumentNode.Mapping,
+                      content = {},
+                    },
+                    {
+                      type = yaml.DocumentNode.Sequence,
+                      content = {},
+                    },
+                  },
+                },
+              },
+              {
+                type = yaml.DocumentNode.MappingEntry,
+                key = {
+                  type = yaml.DocumentNode.Scalar,
+                  content = "outro",
+                },
+                value = {
+                  type = yaml.DocumentNode.Mapping,
+                  content = {
+                    {
+                      type = yaml.DocumentNode.MappingEntry,
+                      key = {
+                        type = yaml.DocumentNode.Scalar,
+                        content = "count",
+                      },
+                      value = {
+                        type = yaml.DocumentNode.Scalar,
+                        content = "2",
+                      },
+                    },
+                    {
+                      type = yaml.DocumentNode.MappingEntry,
+                      key = {
+                        type = yaml.DocumentNode.Scalar,
+                        content = "phenome",
+                      },
+                      value = {
+                        type = yaml.DocumentNode.Scalar,
+                        content = "try",
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  }
+  local document, err = generate_document_2(source)
+  if err then return report_fail(testrun, err) end
+  local status, msg = check_document(expected, document)
+  return test_result(testrun, status, msg)
 end
 
 function M.test_nested_sequence_document(testrun)
@@ -1564,7 +1563,61 @@ function M.test_flow_in_sequence_document(testrun)
   local source = [[
 - [entry, entry]
 - {key: value, key: value}]]
-  return common.dummy_test(testrun)
+  local expected = {
+    type = yaml.DocumentNode.Root,
+    content = {
+      type = yaml.DocumentNode.Sequence,
+      indent = 0,
+      content = {
+        {
+          type = yaml.DocumentNode.Sequence,
+          indent = 2,
+          content = {
+            {
+              type = yaml.DocumentNode.Scalar,
+              content = "entry"
+            },
+            {
+              type = yaml.DocumentNode.Scalar,
+              content = "entry"
+            },
+          },
+        },
+        {
+          type = yaml.DocumentNode.Mapping,
+          indent = 2,
+          content = {
+            {
+              type = yaml.DocumentNode.MappingEntry,
+              key = {
+                type = yaml.DocumentNode.Scalar,
+                content = "key",
+              },
+              value = {
+                type = yaml.DocumentNode.Scalar,
+                content = "value"
+              },
+            },
+            {
+              type = yaml.DocumentNode.MappingEntry,
+              key = {
+                type = yaml.DocumentNode.Scalar,
+                content = "key",
+              },
+              value = {
+                type = yaml.DocumentNode.Scalar,
+                content = "value"
+              },
+            },
+          },
+        },
+      },
+    },
+  }
+  local document, err = generate_document_2(source)
+  if err then return report_fail(testrun, err) end
+  local status, msg = check_document(expected, document)
+  return test_result(testrun, status, msg)
 end
 
 return M
