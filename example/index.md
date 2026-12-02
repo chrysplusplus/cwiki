@@ -7,5 +7,10 @@ features: [autotitle, autoauthor, autodate]
 
 # Example Wiki Index Page
 
+This is an example wiki with a brief description, used to aid the development of
+cwiki.
+
 This is the beginning of the example wiki.
+
+[tags](tags)
 

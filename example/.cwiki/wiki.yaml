@@ -10,10 +10,12 @@ features:
   - autoauthor
   - autodate
 
+index: index
+
 vars:
   disallowed: &disallowed [404, cursewords] # banned page names
 
-special-pages:
+pages:
   - path: index
     type: index
 

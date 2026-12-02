@@ -9,3 +9,6 @@ features: [autotitle, autoauthor, autodate]
 
 This is the beginning of the example wiki.
 
+This file is also an example of a markdown file that is not a cwiki page, so it
+should not be detected.
+
