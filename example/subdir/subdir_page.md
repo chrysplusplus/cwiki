@@ -1,5 +1,5 @@
 ---
-title: Example Wiki Index Page #autogen
+title: Subdirectory Page #autogen
 author: chrysplusplus #autogen
 date: 2026-11-09 #autogen
 features: [autotitle, autoauthor, autodate]

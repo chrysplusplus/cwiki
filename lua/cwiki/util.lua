@@ -3,11 +3,41 @@
 
 local M = {}
 
+-- Collect an array of key-value pairs into an iterator
+function M.collect_pairs(arr)
+  local i = 0
+  return function ()
+    i = i + 1
+    while arr[i] and type(arr[i]) ~= "table" do
+      i = i + 1
+    end
+    if arr[i] then return unpack(arr[i])
+    else return end
+  end
+end
+
+-- Collect an array of key-value pairs into a table
+function M.collect_table(arr)
+  local ret = {}
+  for k, v in M.collect_pairs(arr) do
+    ret[k] = v
+  end
+  return ret
+end
+
 -- Debug assert
 if DEBUG then
   M.dassert = assert
 else
   M.dassert = function (...) return ... end
+end
+
+-- Return a function that calls the received function with the received arguments
+function M.defer(fn, ...)
+  local fargs = { ... }
+  return function ()
+    return fn(unpack(fargs))
+  end
 end
 
 -- Dump a table to a string
@@ -45,6 +75,15 @@ function M.dump_table(t, depth_limit)
   return table.concat(lines, "\n")
 end
 
+-- Iterate over the elements of an array
+function M.elements_of(arr)
+  local i = 0
+  return function ()
+    i = i + 1
+    return arr[i]
+  end
+end
+
 -- Create an enum-like table, whose keys are the elements of the received array
 --
 -- Note: sets _val key to received array; sets _max key to the maximum value
@@ -70,6 +109,54 @@ end
 function M.enum_max(enum)
   return enum._max
 end
+
+-- Return a table of index-element pairs from array
+function M.enumerate_array(arr)
+  local ret = {}
+  for i = 1, #arr do
+    ret[i] = { i, arr[i] }
+  end
+  return ret
+end
+
+-- Accumulatively apply fn for each element of the received iterator, starting
+-- with a seed value
+function M.fold(iter, fn, seed)
+  local acc = seed
+  for _,e in iter() do
+    acc = fn(e, acc)
+  end
+  return acc
+end
+
+-- Apply fn on each element of the received array
+function M.foreach(arr, fn)
+  for _,e in ipairs(arr) do
+    fn(e)
+  end
+end
+
+-- Yield transformed iteration as an array
+function M.transform(iter, trans)
+  local ret = {}
+  for o in iter() do
+    ret[#ret + 1] = trans(o)
+  end
+  return ret
+end
+
+-- Return a predicate function that tests against the received type
+function M.typep(t)
+  return function (o)
+    return type(o) == t and o or nil
+  end
+end
+
+-- Type predicates
+M.stringp    = M.typep "string"
+M.numberp    = M.typep "number"
+M.tablep     = M.typep "table"
+M.functionp  = M.typep "function"
 
 return M
 
