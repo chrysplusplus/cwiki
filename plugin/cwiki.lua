@@ -3,33 +3,6 @@
 -- Maintainer: chrysplusplus
 -- License:    Public domain
 
--- Detect whether the current buffer is a cwiki page, i.e. that it is contained
--- within a directory, no matter how deep, that also contains a .cwiki data
--- directory
-local function detect_cwiki_page(e)
-  local file = vim.fn.fnamemodify(assert(e.file), ":p")
-
-  local last_path, this_path
-  this_path = vim.fs.dirname(file)
-
-  while last_path ~= this_path do
-    for name, type in vim.fs.dir(this_path) do
-      if name == ".cwiki" and type == "directory" then
-        vim.o.filetype = "cwiki"
-        vim.o.syntax = "markdown"
-        return nil
-      end
-    end
-
-    last_path = this_path
-    this_path = vim.fs.dirname(this_path)
-
-    -- allow user to interrupt this search
-    local _, code = vim.wait(0, nil, 0)
-    if code == -2 then break end
-  end
-end
-
 -- Lazy-load wiki select complete
 local function ll_select_wiki_complete()
   local util = require("cwiki.util")
@@ -70,15 +43,8 @@ local function ll_select_wiki(opts)
     if not wiki then return end
   end
 
-  if not wiki.loaded then
-    local err
-    wiki, err = require("cwiki").load_wiki(wiki)
-    if err then
-      vim.print(err)
-      return
-    end
-  end
-
+  local err
+  wiki, err = require("cwiki").load_wiki(wiki)
   vim.print(wiki)
 end
 
@@ -88,7 +54,14 @@ vim.api.nvim_create_autocmd({ "BufNewFile", "BufRead" }, {
   group = cwiki_autogrp,
   desc = "Detect cwiki pages",
   pattern = "*.md",
-  callback = detect_cwiki_page,
+  callback = function (e)
+    local file = vim.api.nvim_buf_get_name(e.buf)
+    if file == "" then return end
+    if vim.fs.root(file, ".cwiki/") then
+      vim.o.filetype = "cwiki"
+      vim.o.syntax = "markdown"
+    end
+  end,
 })
 
 -- User commands

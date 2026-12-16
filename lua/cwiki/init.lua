@@ -67,11 +67,14 @@ end
 
 -- Load wiki datafile into wiki table and global state and return wiki; if
 -- there are any errors, return the error
+--
+-- Errors if called without initialising the plugin's global state
 local function load_wiki(wiki)
   local wiki = wiki or {}
+  if wiki.loaded then return wiki end
   if not wiki or not wiki.name then return nil, "Wiki is ill-formed" end
 
-  CwikiGlobalState.loaded = CwikiGlobalState.loaded or {}
+  CwikiGlobalState.loaded = assert(CwikiGlobalState).loaded or {}
   local cached = CwikiGlobalState.loaded[wiki.name]
   if cached then return cached end
 
@@ -89,6 +92,13 @@ local function load_wiki(wiki)
   wiki.loaded = true
   CwikiGlobalState.loaded[wiki.name] = wiki
   return wiki
+end
+
+local function open_wiki_index(wiki, opts)
+  local opts = opts or {}
+  if not wiki or not wiki.loaded or not wiki.data or not wiki.path then return nil, "Wiki is not loaded" end
+  local index_page_name = wiki.data.index or "index"
+  local index_path = vim.fs.joinpath(wiki.path, index_page_name .. ".md")
 end
 
 local M = {}
