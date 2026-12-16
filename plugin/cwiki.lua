@@ -3,21 +3,27 @@
 -- Maintainer: chrysplusplus
 -- License:    Public domain
 
--- Lazy-load wiki select complete
-local function ll_select_wiki_complete()
+-- Return a list of registered wiki names
+local function wikinames()
+  local cwiki = require("cwiki")
   local util = require("cwiki.util")
-  return util.transform(util.defer(util.elements_of, require("cwiki").get_registered_wikis()), function (wiki)
-    return wiki.name
-  end)
+  return util.transform(
+    function () return util.elements_of(cwiki.get_registered_wikis()) end,
+    function (wiki) return wiki.name end
+  )
 end
 
 -- Lazy-load wiki select action
+--
+-- Opts is a table provided by nvim_create_autocmd
 local function ll_select_wiki(opts)
   local opts = opts or {}
 
+  local cwiki = require("cwiki")
+
   local wiki
   if opts.fargs and #opts.fargs > 0 then
-    local wiki_names = ll_select_wiki_complete()
+    local wiki_names = wikinames()
     local selection = vim.fn.matchfuzzy(wiki_names, opts.fargs[1], { limit = 1 })
     for _,w in ipairs(CwikiGlobalState.registered_wikis) do
       if w.name == selection[1] then
@@ -31,7 +37,7 @@ local function ll_select_wiki(opts)
       return
     end
   else
-    vim.ui.select(require("cwiki").get_registered_wikis(), {
+    vim.ui.select(cwiki.get_registered_wikis(), {
       prompt = "Select wiki:",
       format_item = function (wiki)
         return wiki.name
@@ -44,12 +50,16 @@ local function ll_select_wiki(opts)
   end
 
   local err
-  wiki, err = require("cwiki").load_wiki(wiki)
-  vim.print(wiki)
+  wiki, err = cwiki.load_wiki(wiki)
+  if err then vim.print(string.format("Error: %s", err)); return end
+  if not wiki.data or not wiki.data.index then vim.print("Wiki has no data/index page"); return end
+  local index_path = vim.fs.joinpath(wiki.path, wiki.data.index .. ".md")
+  vim.cmd.edit(index_path)
 end
 
 -- Autocommands
 local cwiki_autogrp = vim.api.nvim_create_augroup("cwiki", { clear = true })
+
 vim.api.nvim_create_autocmd({ "BufNewFile", "BufRead" }, {
   group = cwiki_autogrp,
   desc = "Detect cwiki pages",
@@ -67,7 +77,7 @@ vim.api.nvim_create_autocmd({ "BufNewFile", "BufRead" }, {
 -- User commands
 vim.api.nvim_create_user_command("Cwiki", ll_select_wiki, {
   nargs = "?",
-  complete = ll_select_wiki_complete,
+  complete = wikinames,
   desc = "Select a wiki to open from the list of registered wikis",
   force = true,
 })
