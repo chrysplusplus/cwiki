@@ -23,6 +23,11 @@ local defer = util.defer
 -- always be provided. This table is also checked as a source of truth for
 -- whether a configuration key is recognised.
 local CONFIG_DEFAULTS = {
+  inhibit_buffer_mappings = {
+    default = false,
+    desc = "Boolean controlling whether plugin should NOT create buffer mappings",
+    validation = function (v) if type(v) ~= "boolean" then return "Value must be boolean" end end,
+  },
   registered_wikis = {
     default = {},
     desc = [[
@@ -47,8 +52,9 @@ The value must be a table with the following structure:
 local function initialise_config()
   local config = {}
   for k,v in pairs(CONFIG_DEFAULTS) do
-    config[k] = assert(v.default)
+    config[k] = v.default
   end
+  function config:get(key) return self[key] end
   return config
 end
 

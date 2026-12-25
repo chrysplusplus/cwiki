@@ -12,5 +12,7 @@ cwiki.
 
 This is the beginning of the example wiki.
 
+[example link](subdir/subdir_page)
+
 [tags](tags)
 

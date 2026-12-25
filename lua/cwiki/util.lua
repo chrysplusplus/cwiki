@@ -119,6 +119,11 @@ function M.enumerate_array(arr)
   return ret
 end
 
+-- Return resolved, absolute path
+function M.resolve_path(path)
+  return vim.fs.abspath(vim.fs.normalize(path))
+end
+
 -- Accumulatively apply fn for each element of the received iterator, starting
 -- with a seed value
 function M.fold(iter, fn, seed)

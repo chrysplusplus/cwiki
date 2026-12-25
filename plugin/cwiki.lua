@@ -13,29 +13,31 @@ local function wikinames()
   )
 end
 
+-- Find the wiki by the provided wiki name in the registered wikis of the
+-- global state, or an error if the wiki could not be found
+local function find_wiki_by_name(wikiname)
+  local wiki_names = wikinames()
+  local selection = vim.fn.matchfuzzy(wiki_names, wikiname, { limit = 1 })
+  for _,w in ipairs(CwikiGlobalState.registered_wikis) do
+    if w.name == selection[1] then
+      return w
+    end
+  end
+  return nil, string.format("Could not find wiki '%s'; perhaps it's not registered?", wikiname)
+end
+
 -- Lazy-load wiki select action
 --
--- Opts is a table provided by nvim_create_autocmd
+-- opts is a table provided by nvim_create_autocmd
 local function ll_select_wiki(opts)
   local opts = opts or {}
-
   local cwiki = require("cwiki")
 
   local wiki
   if opts.fargs and #opts.fargs > 0 then
-    local wiki_names = wikinames()
-    local selection = vim.fn.matchfuzzy(wiki_names, opts.fargs[1], { limit = 1 })
-    for _,w in ipairs(CwikiGlobalState.registered_wikis) do
-      if w.name == selection[1] then
-        wiki = w
-        break
-      end
-    end
-
-    if not wiki then
-      vim.print(string.format("Could not find wiki '%s'; perhaps it's not registered?", opts.fargs[1]))
-      return
-    end
+    local err
+    wiki, err = find_wiki_by_name(opts.fargs[1])
+    if err then vim.print(err); return end
   else
     vim.ui.select(cwiki.get_registered_wikis(), {
       prompt = "Select wiki:",
@@ -45,16 +47,15 @@ local function ll_select_wiki(opts)
     }, function (_, idx)
       wiki = CwikiGlobalState.registered_wikis[idx]
     end)
-
     if not wiki then return end
   end
 
   local err
   wiki, err = cwiki.load_wiki(wiki)
   if err then vim.print(string.format("Error: %s", err)); return end
-  if not wiki.data or not wiki.data.index then vim.print("Wiki has no data/index page"); return end
-  local index_path = vim.fs.joinpath(wiki.path, wiki.data.index .. ".md")
-  vim.cmd.edit(index_path)
+  uri, err = cwiki.uri_from_wiki_index_page(wiki)
+  if err then vim.print(string.format("Error: %s", err)); return end
+  cwiki.open_uri(uri)
 end
 
 -- Autocommands
@@ -67,7 +68,12 @@ vim.api.nvim_create_autocmd({ "BufNewFile", "BufRead" }, {
   callback = function (e)
     local file = vim.api.nvim_buf_get_name(e.buf)
     if file == "" then return end
-    if vim.fs.root(file, ".cwiki/") then
+    local wiki_path = vim.fs.root(file, ".cwiki/")
+    if wiki_path then
+      local buffer_state = vim.b[e.buf].cwiki or {}
+      buffer_state.wiki_path = wiki_path
+      vim.b[e.buf].cwiki = buffer_state
+
       vim.o.filetype = "cwiki"
       vim.o.syntax = "markdown"
     end
@@ -78,7 +84,7 @@ vim.api.nvim_create_autocmd({ "BufNewFile", "BufRead" }, {
 vim.api.nvim_create_user_command("Cwiki", ll_select_wiki, {
   nargs = "?",
   complete = wikinames,
-  desc = "Select a wiki to open from the list of registered wikis",
+  desc = "Select a wiki to open from the list of registered wikis, or from provided argument",
   force = true,
 })
 
