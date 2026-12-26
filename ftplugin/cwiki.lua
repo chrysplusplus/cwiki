@@ -38,13 +38,14 @@ end
 -- Keymaps
 vim.keymap.set("n", "<Plug>(CwikiFollowLinkAction)", function ()
   local cwiki = require("cwiki")
-  local link_text = cwiki.find_cursor_link_text()
+  local link_text = vim.w.cwiki_link_under_cursor or cwiki.find_cursor_link_text()
+  vim.w.cwiki_link_under_cursor = nil
   local buffer_state = vim.b[bufnr].cwiki
   local uri = cwiki.uri_from_link_text(link_text, buffer_state.wiki_path)
   if uri then
     cwiki.open_uri(uri)
   end
-end, { buffer = true, desc = "Check for link under cursor and follow it", })
+end, { buffer = true, desc = "Follow link under cursor", })
 
 -- eventually move to a configuration option
 CWIKI_MAX_LOOKBACK = 20
@@ -66,7 +67,7 @@ vim.keymap.set("i", "<Plug>(CwikiNewlineAction)", function ()
     return "<C-U>"
   elseif line:match("^%s+- %[[ x]%]%s*$") then
     return "<C-D>"
-  elseif line:match("^- %[[ x]%]%s*$") then
+  elseif line:match("^%- %[[ x]%]%s*$") then
     return "<C-U>"
   elseif line:match(":$") then
     indent = "<C-T>"
@@ -79,7 +80,7 @@ vim.keymap.set("i", "<Plug>(CwikiNewlineAction)", function ()
       return "<CR>"
     end
 
-    local tasklist_marker = line:match("^%s*- %[[ x]%]%s")
+    local tasklist_marker = line:match("^%s*%- %[[ x]%]%s")
     if tasklist_marker then
       return "<CR> <C-U>"..tasklist_marker..indent
     end
@@ -101,9 +102,26 @@ vim.keymap.set("i", "<Plug>(CwikiNewlineAction)", function ()
   return "<CR>"
 end, { buffer = true, expr = true, desc = "Auto-formatting for the next line in Insert mode", })
 
+vim.keymap.set("n", "<Plug>(CwikiSelectAction)", function ()
+  local linenr, colnrz = unpack(vim.api.nvim_win_get_cursor(0))
+  local line = vim.api.nvim_buf_get_lines(bufnr, linenr - 1, linenr, 0)[1]
+  if not line then return "" end
+
+  local link_text = require("cwiki").find_cursor_link_text()
+  if link_text then
+    vim.w.cwiki_link_under_cursor = link_text
+    return "<Plug>(CwikiFollowLinkAction)"
+  end
+
+  local _, tasklist_end, tasklist_value = line:find("^%s*%- %[([ x])%] ")
+  if tasklist_end then
+    local value = tasklist_value == "x" and " " or "x"
+    return tostring(tasklist_end - 2).."|r"..value
+  end
+end, { buffer = true, expr = true, desc = "Context-sensitive selection mapping" })
+
 if not require("cwiki").get_config_value("inhibit_buffer_mappings") then
-  -- change to general "Enter" action that is more context sensitive
-  vim.keymap.set("n", "<CR>", "<Plug>(CwikiFollowLinkAction)", { buffer = true, })
+  vim.keymap.set("n", "<CR>", "<Plug>(CwikiSelectAction)", { buffer = true, })
   vim.keymap.set("i", "<CR>", "<Plug>(CwikiNewlineAction)", { buffer = true, })
   vim.keymap.set("n", "o", "A<Plug>(CwikiNewlineAction)", { buffer = true, })
   vim.keymap.set("n", "O", "kA<Plug>(CwikiNewlineAction)", { buffer = true, })

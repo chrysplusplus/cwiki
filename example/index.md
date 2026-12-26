@@ -25,7 +25,7 @@ with a [bad link](nonsense://nothing_much)
 - [ ] text objects (sections and links, maybe?)
 - [ ] refactor registered wikis into map
 - [ ] format-expr
-- [ ] insert enter
+- [x] insert enter:
 - [ ] ext marks
 - [ ] link navigation
 - [ ] open link:
