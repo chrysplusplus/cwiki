@@ -224,10 +224,9 @@ local function remove_extmark(extmark)
   buffer = vim.b[bufnr].cwiki
 end
 
-vim.keymap.set("n", "<Plug>(CwikiGotoNextLink)", function ()
-  local linenr, colnrz = unpack(vim.api.nvim_win_get_cursor(0))
-  local next_ext_tpls = vim.api.nvim_buf_get_extmarks(bufnr, ns, {linenr - 1, colnrz + 1}, -1, { details = true })
-  for tpl in require("cwiki.util").elements_of(next_ext_tpls) do
+-- eventually move to more appropriate location
+local function traverse_to_valid_link_extmark(traversal)
+  for tpl in require("cwiki.util").elements_of(traversal) do
     local extmark = expand_extmark_table(tpl)
     if is_extmark_empty(extmark) then
       remove_extmark(extmark)
@@ -235,14 +234,31 @@ vim.keymap.set("n", "<Plug>(CwikiGotoNextLink)", function ()
     elseif extmark.type == "link" then
       local link_candidate = extmark.lines and #extmark.lines ~= 0 and extmark.lines[1] or nil
       if link_candidate and link_candidate:match("^"..CWIKI_LINK_PATTERN.."$") then
-        vim.api.nvim_win_set_cursor(0, { extmark.row + 1, extmark.col })
-        break
+        return extmark
       end
 
       remove_extmark(extmark)
     end
   end
+end
+
+vim.keymap.set("n", "<Plug>(CwikiGotoNextLink)", function ()
+  local linenr, colnrz = unpack(vim.api.nvim_win_get_cursor(0))
+  local next_ext_tpls = vim.api.nvim_buf_get_extmarks(bufnr, ns, {linenr - 1, colnrz + 1}, -1, { details = true })
+  local link_extmark = traverse_to_valid_link_extmark(next_ext_tpls)
+  if link_extmark then
+    vim.api.nvim_win_set_cursor(0, { link_extmark.row + 1, link_extmark.col })
+  end
 end, { buffer = true, desc = "Move cursor to next link" })
+
+vim.keymap.set("n", "<Plug>(CwikiGotoPrevLink)", function ()
+  local linenr, colnrz = unpack(vim.api.nvim_win_get_cursor(0))
+  local prev_ext_tpls = vim.api.nvim_buf_get_extmarks(bufnr, ns, colnrz ~= 0 and { linenr - 1, colnrz - 1 } or { linenr - 2, -1 }, 0, { details = true })
+  local link_extmark = traverse_to_valid_link_extmark(prev_ext_tpls)
+  if link_extmark then
+    vim.api.nvim_win_set_cursor(0, { link_extmark.row + 1, link_extmark.col })
+  end
+end, { buffer = true, desc = "Move cursor to prev link" })
 
 if not require("cwiki").get_config_value("inhibit_buffer_mappings") then
   vim.keymap.set("n", "<CR>", "<Plug>(CwikiSelectAction)", { buffer = true, })
@@ -252,6 +268,7 @@ if not require("cwiki").get_config_value("inhibit_buffer_mappings") then
   vim.keymap.set("n", "gg", "<Plug>(CwikiGotoTitle)", { buffer = true, })
 
   vim.keymap.set("n", "]#", "<Plug>(CwikiGotoNextLink)", { buffer = true, })
+  vim.keymap.set("n", "[#", "<Plug>(CwikiGotoPrevLink)", { buffer = true, })
 end
 
 vim.b[bufnr].cwiki = buffer_state

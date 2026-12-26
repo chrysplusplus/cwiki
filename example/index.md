@@ -18,8 +18,6 @@ with a [bad link](nonsense://nothing_much)
 
 [goto](Example Wiki 2:page)
 
-[tags](tags)
-
 ## TODO LIST
 
 - [ ] change buffer storage to plugin buffer table storage
@@ -43,4 +41,8 @@ with a [bad link](nonsense://nothing_much)
   - [ ] spell
 - [ ] telescope integration
 - [ ] export to html, etc.
+
+## Tags Section
+
+[tags](tags)
 
