@@ -28,13 +28,13 @@ local function add_extmarks_on_line(line, i, lines)
   local next_line = lines[i + 1]
   if next_line and next_line:match("^%=%=%=+$") then
     local extid = vim.api.nvim_buf_set_extmark(bufnr, ns, i - 1, 0, { end_row = i, end_col = #next_line, })
-    local detail = { type = "header_verbose", level = 1, extid = extid, }
+    local detail = { type = "header_underline", level = 1, extid = extid, }
     buffer_state.extmarks[extid] = detail
     return
 
   elseif next_line and next_line:match("^%-%-%-+$") then
     local extid = vim.api.nvim_buf_set_extmark(bufnr, ns, i - 1, 0, { end_row = i, end_col = #next_line, })
-    local detail = { type = "header_verbose", level = 2, extid = extid, }
+    local detail = { type = "header_underline", level = 2, extid = extid, }
     buffer_state.extmarks[extid] = detail
     return
   end
@@ -51,7 +51,7 @@ end
 -- Find the extmark of the first level 1 header (i.e. the page title) if it exists
 local function find_title_extmark()
   for _,extmark in pairs(buffer_state.extmarks) do
-    if extmark.type == "header" or extmark.type == "header_verbose" then
+    if extmark.type == "header" or extmark.type == "header_underline" then
       if extmark.level == 1 then
         return extmark
       end
@@ -242,6 +242,33 @@ local function traverse_to_valid_link_extmark(traversal)
   end
 end
 
+-- eventually move to more appropriate location
+local function traverse_to_valid_header_extmark(traversal)
+  for tpl in require("cwiki.util").elements_of(traversal) do
+    local extmark = expand_extmark_table(tpl)
+    if is_extmark_empty(extmark) then
+      remove_extmark(extmark)
+
+    elseif extmark.type == "header" then
+      if #extmark.lines == 1 and extmark.level and extmark.lines[1] == string.rep("#", extmark.level) then
+        return extmark
+      end
+
+      remove_extmark(extmark)
+
+    elseif extmark.type == "header_underline" then
+      if #extmark.lines == 2 and extmark.level == 1 and string.match(extmark.lines[2], "^%=%=%=+") then
+        return extmark
+
+      elseif #extmark.lines == 2 and extmark.level == 2 and string.match(extmark.lines[2], "^%-%-%-+") then
+        return extmark
+      end
+
+      remove_extmark(extmark)
+    end
+  end
+end
+
 vim.keymap.set("n", "<Plug>(CwikiGotoNextLink)", function ()
   local linenr, colnrz = unpack(vim.api.nvim_win_get_cursor(0))
   local next_ext_tpls = vim.api.nvim_buf_get_extmarks(bufnr, ns, {linenr - 1, colnrz + 1}, -1, { details = true })
@@ -260,6 +287,24 @@ vim.keymap.set("n", "<Plug>(CwikiGotoPrevLink)", function ()
   end
 end, { buffer = true, desc = "Move cursor to prev link" })
 
+vim.keymap.set("n", "<Plug>(CwikiGotoNextHeader)", function()
+  local linenr, colnrz = unpack(vim.api.nvim_win_get_cursor(0))
+  local next_ext_tpls = vim.api.nvim_buf_get_extmarks(bufnr, ns, {linenr - 1, colnrz + 1}, -1, { details = true })
+  local header_extmark = traverse_to_valid_header_extmark(next_ext_tpls)
+  if header_extmark then
+    vim.api.nvim_win_set_cursor(0, { header_extmark.row + 1, header_extmark.col })
+  end
+end, { buffer = true, desc = "Move cursor to next header" })
+
+vim.keymap.set("n", "<Plug>(CwikiGotoPrevHeader)", function ()
+  local linenr, colnrz = unpack(vim.api.nvim_win_get_cursor(0))
+  local prev_ext_tpls = vim.api.nvim_buf_get_extmarks(bufnr, ns, colnrz ~= 0 and { linenr - 1, colnrz - 1 } or { linenr - 2, -1 }, 0, { details = true })
+  local header_extmark = traverse_to_valid_header_extmark(prev_ext_tpls)
+  if header_extmark then
+    vim.api.nvim_win_set_cursor(0, { header_extmark.row + 1, header_extmark.col })
+  end
+end, { buffer = true, desc = "Move cursor to prev header" })
+
 if not require("cwiki").get_config_value("inhibit_buffer_mappings") then
   vim.keymap.set("n", "<CR>", "<Plug>(CwikiSelectAction)", { buffer = true, })
   vim.keymap.set("i", "<CR>", "<Plug>(CwikiNewlineAction)", { buffer = true, })
@@ -269,6 +314,8 @@ if not require("cwiki").get_config_value("inhibit_buffer_mappings") then
 
   vim.keymap.set("n", "]#", "<Plug>(CwikiGotoNextLink)", { buffer = true, })
   vim.keymap.set("n", "[#", "<Plug>(CwikiGotoPrevLink)", { buffer = true, })
+  vim.keymap.set("n", "]]", "<Plug>(CwikiGotoNextHeader)", { buffer = true, })
+  vim.keymap.set("n", "[[", "<Plug>(CwikiGotoPrevHeader)", { buffer = true, })
 end
 
 vim.b[bufnr].cwiki = buffer_state
