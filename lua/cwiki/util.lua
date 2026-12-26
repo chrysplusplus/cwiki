@@ -145,6 +145,7 @@ function M.fold(iter, fn, seed)
 end
 
 -- Apply fn on each element of the received array
+--  • NOTE: I may be removing this one
 function M.foreach(arr, fn)
   for _,e in ipairs(arr) do
     fn(e)
@@ -158,6 +159,11 @@ function M.transform(iter, trans)
     ret[#ret + 1] = trans(o)
   end
   return ret
+end
+
+-- Yield transformed array
+function M.transform_array(arr, trans)
+  return M.transform(M.defer(M.elements_of, arr), trans)
 end
 
 -- Return a predicate function that tests against the received type

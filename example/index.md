@@ -5,7 +5,8 @@ date: 2026-11-09 #autogen
 features: [autotitle, autoauthor, autodate]
 ...
 
-# Example Wiki Index Page
+Example Wiki Index Page
+===
 
 This is an example wiki with a brief description, used to aid the development of
 cwiki.
@@ -21,13 +22,16 @@ with a [bad link](nonsense://nothing_much)
 
 ## TODO LIST
 
-- [ ] initial position of cursor on title
+- [ ] change buffer storage to plugin buffer table storage
+- [x] initial position of cursor on title
 - [ ] text objects (sections and links, maybe?)
 - [ ] refactor registered wikis into map
 - [ ] format-expr
 - [x] insert enter:
 - [ ] ext marks
-- [ ] link navigation
+- [ ] link navigation:
+  - [x] next
+  - [ ] prev
 - [ ] open link:
   - [x] cwiki links
   - [ ] handle empty link_text case

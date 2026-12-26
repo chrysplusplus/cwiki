@@ -4,13 +4,81 @@
 -- License:    Public domain
 
 local bufnr = vim.api.nvim_get_current_buf()
+-- eventually move to plugin storage; buffer storage is easier to read for now
+local buffer_state = vim.b[bufnr].cwiki or {}
+local ns = require("cwiki").ns()
 
 -- Return the YAML header from the loaded buffer, or error
 local function read_yaml_header_from_buffer()
   return require("cwiki").read_yaml_header(table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, 0), "\n"))
 end
 
-local buffer_state = vim.b[bufnr].cwiki or {}
+-- Add buffer extmarks for any special document object on the received line
+local function add_extmarks_on_line(line, i, lines)
+  local header_marker = line:match("^(#+)%s%a")
+  if header_marker then
+    local header_level = #header_marker
+    if header_level > 6 then return end
+    local extid = vim.api.nvim_buf_set_extmark(bufnr, ns, i - 1, 0, { end_row = i - 1, end_col = header_level, })
+    local detail = { type = "header", level = header_level, extid = extid, }
+    buffer_state.extmarks[extid] = detail
+    return
+  end
+
+  local next_line = lines[i + 1]
+  if next_line and next_line:match("^%=%=%=+$") then
+    local extid = vim.api.nvim_buf_set_extmark(bufnr, ns, i - 1, 0, { end_row = i, end_col = #next_line, })
+    local detail = { type = "header_verbose", level = 1, extid = extid, }
+    buffer_state.extmarks[extid] = detail
+    return
+
+  elseif next_line and next_line:match("^%-%-%-+$") then
+    local extid = vim.api.nvim_buf_set_extmark(bufnr, ns, i - 1, 0, { end_row = i, end_col = #next_line, })
+    local detail = { type = "header_verbose", level = 2, extid = extid, }
+    buffer_state.extmarks[extid] = detail
+    return
+  end
+
+  local first, last = line:find(CWIKI_LINK_PATTERN)
+  while first do
+    local extid = vim.api.nvim_buf_set_extmark(bufnr, ns, i - 1, first - 1, { end_row = i - 1, end_col = last, })
+    local detail = { type = "link", extid = extid, }
+    buffer_state.extmarks[extid] = detail
+    first, last = line:find(CWIKI_LINK_PATTERN, last)
+  end
+end
+
+-- Find the extmark of the first level 1 header (i.e. the page title) if it exists
+local function find_title_extmark()
+  for _,extmark in pairs(buffer_state.extmarks) do
+    if extmark.type == "header" or extmark.type == "header_verbose" then
+      if extmark.level == 1 then
+        return extmark
+      end
+    end
+  end
+end
+
+-- Return a complete table of extmark information from the tuple returned by
+-- nvim_buf_get_extmark*
+local function expand_extmark_table(ext_tpl)
+  local extid, row, col, details = unpack(ext_tpl)
+  local ret = details or {}
+  ret.extid = extid
+  ret.row = row
+  ret.col = col
+
+  if ret.end_row and ret.end_col then
+    ret.lines = vim.api.nvim_buf_get_text(bufnr, ret.row, col, ret.end_row, ret.end_col, {})
+  end
+
+  local extmark = buffer_state.extmarks[extid]
+  if not extmark then return ret end
+  for k,v in pairs(extmark) do
+    ret[k] = v
+  end
+  return ret
+end
 
 -- Initialisation step
 do
@@ -31,6 +99,20 @@ do
   elseif data then
     buffer_state.data = data
   end
+
+  local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, 0)
+  vim.api.nvim_buf_clear_namespace(bufnr, ns, 0, -1)
+  buffer_state.extmarks = {}
+  for i,line in ipairs(lines) do
+    add_extmarks_on_line(line, i, lines)
+  end
+
+  local title_extmark = find_title_extmark()
+  if title_extmark then
+    local linenrz, colnrz = unpack(vim.api.nvim_buf_get_extmark_by_id(bufnr, ns, title_extmark.extid, {}))
+    vim.api.nvim_win_set_cursor(0, {linenrz + 1, colnrz})
+  end
+
 end
 
 -- Autocommands
@@ -120,11 +202,56 @@ vim.keymap.set("n", "<Plug>(CwikiSelectAction)", function ()
   end
 end, { buffer = true, expr = true, desc = "Context-sensitive selection mapping" })
 
+vim.keymap.set("n", "<Plug>(CwikiGotoTitle)", function ()
+  local title_extmark = find_title_extmark()
+  if title_extmark then
+    local linenrz, colnrz = unpack(vim.api.nvim_buf_get_extmark_by_id(bufnr, ns, title_extmark.extid, {}))
+    vim.api.nvim_win_set_cursor(0, {linenrz + 1, colnrz})
+  end
+end, { buffer = true, desc = "Move cursor to title" })
+
+-- eventually move to more appropriate location
+local function is_extmark_empty(extmark)
+  return extmark.row == extmark.end_row and extmark.col == extmark.end_col
+end
+
+-- eventually move to more appropriate location
+local function remove_extmark(extmark)
+  vim.api.nvim_buf_del_extmark(bufnr, ns, extmark.extid)
+  buffer_state.extmarks[extmark.extid] = nil
+  -- unnecessary when changing to plugin storage; quirk of vim.b
+  vim.b[bufnr].cwiki = buffer_state
+  buffer = vim.b[bufnr].cwiki
+end
+
+vim.keymap.set("n", "<Plug>(CwikiGotoNextLink)", function ()
+  local linenr, colnrz = unpack(vim.api.nvim_win_get_cursor(0))
+  local next_ext_tpls = vim.api.nvim_buf_get_extmarks(bufnr, ns, {linenr - 1, colnrz + 1}, -1, { details = true })
+  for tpl in require("cwiki.util").elements_of(next_ext_tpls) do
+    local extmark = expand_extmark_table(tpl)
+    if is_extmark_empty(extmark) then
+      remove_extmark(extmark)
+
+    elseif extmark.type == "link" then
+      local link_candidate = extmark.lines and #extmark.lines ~= 0 and extmark.lines[1] or nil
+      if link_candidate and link_candidate:match("^"..CWIKI_LINK_PATTERN.."$") then
+        vim.api.nvim_win_set_cursor(0, { extmark.row + 1, extmark.col })
+        break
+      end
+
+      remove_extmark(extmark)
+    end
+  end
+end, { buffer = true, desc = "Move cursor to next link" })
+
 if not require("cwiki").get_config_value("inhibit_buffer_mappings") then
   vim.keymap.set("n", "<CR>", "<Plug>(CwikiSelectAction)", { buffer = true, })
   vim.keymap.set("i", "<CR>", "<Plug>(CwikiNewlineAction)", { buffer = true, })
   vim.keymap.set("n", "o", "A<Plug>(CwikiNewlineAction)", { buffer = true, })
   vim.keymap.set("n", "O", "kA<Plug>(CwikiNewlineAction)", { buffer = true, })
+  vim.keymap.set("n", "gg", "<Plug>(CwikiGotoTitle)", { buffer = true, })
+
+  vim.keymap.set("n", "]#", "<Plug>(CwikiGotoNextLink)", { buffer = true, })
 end
 
 vim.b[bufnr].cwiki = buffer_state
