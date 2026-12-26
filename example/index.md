@@ -27,13 +27,15 @@ with a [bad link](nonsense://nothing_much)
 - [ ] format-expr
 - [x] insert enter:
 - [ ] ext marks
-- [ ] link navigation:
-  - [x] next
-  - [ ] prev
+- [x] link navigation:
+  - [x] link next
+  - [x] link prev
+  - [x] header next
+  - [x] header prev
 - [ ] open link:
   - [x] cwiki links
   - [ ] handle empty link_text case
-  - [ ] handler link anchors
+  - [ ] handle link anchors
 - [ ] features:
   - [ ] autotitle
   - [ ] autoauthor
