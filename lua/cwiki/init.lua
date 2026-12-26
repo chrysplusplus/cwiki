@@ -4,6 +4,7 @@
 -- License:    Public domain
 
 -- Globally-defined constants
+CWIKI_LINK_PATTERN          = "%[[^]]*%]%(([^)]*)%)"
 CWIKI_PAGE_FILE_EXT         = ".md"
 CWIKI_PAGE_TYPE_DIARY_INDEX = "diary_index"
 CWIKI_PAGE_TYPE_DISALLOW    = "disallow"
@@ -11,6 +12,7 @@ CWIKI_PAGE_TYPE_INDEX       = "index"
 CWIKI_PAGE_TYPE_NORMAL      = "normal"
 CWIKI_PAGE_TYPE_VIRTUAL     = "virtual"
 CWIKI_PROTOCOL              = "cwiki"
+CWIKI_PROTOCOL_FILES        = "file"
 
 local common = require("cwiki.common")
 local util = require("cwiki.util")
@@ -166,6 +168,59 @@ local function uri_from_cwiki_buffer(bufnr)
   }
 end
 
+-- Interpret the received text as a resource location referenced by a link and
+-- return the URI for that resource; if the text is invalid, return nil
+local function uri_from_link_text(link_text, current_wiki_path)
+  if type(link_text) ~= "string" then return nil end
+
+  local file_protocol_match = link_text:match("^file://(.*)")
+  if file_protocol_match then
+    local ext = vim.fn.fnamemodify(file_protocol_match, ":e")
+    return _make_uri{
+      protocol = CWIKI_PROTOCOL_FILES,
+      root = vim.fn.fnamemodify(file_protocol_match, ":h"),
+      res = vim.fn.fnamemodify(file_protocol_match, ":t:r"),
+      ext = #ext > 0 and "." .. ext or "",
+    }
+  end
+
+  local unk_protocol_match = link_text:match("^(%a+)://")
+  if unk_protocol_match then
+    vim.print(string.format("Unknown protocol: %s", unk_protocol_match))
+    return
+  end
+
+  local wikiname, wiki_page = link_text:match("^([^:]+):(.*)")
+  if wikiname then
+    local wiki
+    for _,w in ipairs(CwikiGlobalState.registered_wikis) do
+      if w.name == wikiname then
+        wiki = w
+        break
+      end
+    end
+
+    if not wiki then
+      vim.print(string.format("Can't find wiki '%s'; perhaps it is misspelt or not registered", wikiname))
+      return
+    end
+
+    return _make_uri{
+      protocol = CWIKI_PROTOCOL,
+      root = wiki.path,
+      res = wiki_page or wiki.data.index or "",
+      ext = CWIKI_PAGE_FILE_EXT,
+    }
+  end
+
+  return _make_uri{
+    protocol = CWIKI_PROTOCOL,
+    root = current_wiki_path,
+    res = link_text,
+    ext = CWIKI_PAGE_FILE_EXT,
+  }
+end
+
 -- Convert URI to filesystem path
 local function path_from_uri(uri)
   return vim.fs.joinpath(uri.root, uri.res .. uri.ext)
@@ -187,7 +242,7 @@ local function open_uri(uri, mods)
     local path = path_from_uri(uri)
     vim.cmd.edit(path)
   else
-    vim.print("Protocols other than the cwiki protocol currently aren't implemented in cwiki.open_uri")
+    vim.print(string.format("cwiki.open_uri: '%s' is currently unsupported", uri.protocol))
   end
 end
 
@@ -204,8 +259,23 @@ local function read_yaml_header(buf_text)
   return data
 end
 
+-- Return the link text at the cursor in the window with the received
+-- window_id, or nil if the cursor is not at a link
+local function find_cursor_link_text(winid)
+  local winid = winid or 0
+  local linenr, colnr, line = util.cursor_line()
+  local first, last = line:find(CWIKI_LINK_PATTERN)
+  if not first then return nil end
+  while last < colnr do
+    first, last = line:find(CWIKI_LINK_PATTERN, last)
+    if not first or first > colnr then return nil end
+  end
+  return line:sub(first, last):match(CWIKI_LINK_PATTERN)
+end
+
 local M = {}
 
+M.find_cursor_link_text    = find_cursor_link_text
 M.find_wiki_datadir        = find_wiki_datadir
 M.get_config_value         = get_config_value
 M.get_registered_wikis     = get_registered_wikis
@@ -219,6 +289,7 @@ M.register_wiki            = register_wiki
 M.setup                    = setup
 M.string_from_uri          = string_from_uri
 M.uri_from_cwiki_buffer    = uri_from_cwiki_buffer
+M.uri_from_link_text       = uri_from_link_text
 M.uri_from_wiki_index_page = uri_from_wiki_index_page
 
 return M

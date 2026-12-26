@@ -25,6 +25,16 @@ function M.collect_table(arr)
   return ret
 end
 
+-- Return linenr, colnr, line for the cursor in the window of the received
+-- win_id
+function M.cursor_line(winid)
+  local winid = winid or 0
+  local _, linenr, colnr = unpack(vim.fn.getcurpos(winid))
+  local bufnr = vim.fn.winbufnr(winid)
+  local line = vim.api.nvim_buf_get_lines(bufnr, linenr - 1, linenr, 0)[1]
+  return linenr, colnr, line
+end
+
 -- Debug assert
 if DEBUG then
   M.dassert = assert

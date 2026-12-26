@@ -1,0 +1,14 @@
+# Auto generated wiki config file
+name: Example Wiki 2
+description: >
+  This is another example wiki with little description.
+
+features:
+  - autotitle
+
+index: index
+
+pages:
+  - path: index
+    type: index
+

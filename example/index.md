@@ -12,7 +12,27 @@ cwiki.
 
 This is the beginning of the example wiki.
 
-[example link](subdir/subdir_page)
+[example link](Example Wiki:subdir/subdir_page) inner inner [another link](file://.cwiki)
+with a [bad link](nonsense://nothing_much)
+
+[goto](Example Wiki 2:page)
 
 [tags](tags)
+
+## TODO LIST
+
+- [ ] initial position of cursor on title
+- [ ] refactor registered wikis into map
+- [ ] format-expr
+- [ ] insert enter
+- [ ] open link:
+  - [x] cwiki links
+  - [ ] handle empty link_text case
+- [ ] features:
+  - [ ] autotitle
+  - [ ] autoauthor
+  - [ ] autodate
+  - [ ] spell
+- [ ] telescope integration
+- [ ] export to html, etc.
 
