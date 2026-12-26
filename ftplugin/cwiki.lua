@@ -46,9 +46,67 @@ vim.keymap.set("n", "<Plug>(CwikiFollowLinkAction)", function ()
   end
 end, { buffer = true, desc = "Check for link under cursor and follow it", })
 
+-- eventually move to a configuration option
+CWIKI_MAX_LOOKBACK = 20
+
+vim.keymap.set("i", "<Plug>(CwikiNewlineAction)", function ()
+  local linenr, _ = unpack(vim.api.nvim_win_get_cursor(0))
+  local first_linenrz = math.max(0, linenr - CWIKI_MAX_LOOKBACK - 1)
+  local lines = vim.api.nvim_buf_get_lines(bufnr, first_linenrz, linenr, 0)
+
+  local line = lines[#lines]
+  local indent = ""
+  if line:match("^%s+[-*+]%s*$") then
+    return "<C-D>"
+  elseif line:match("^[-*+]%s*$") then
+    return "<C-U>"
+  elseif line:match("^%s+%d+%.%s*$") then
+    return "<C-D>"
+  elseif line:match("^%d+%.%s*$") then
+    return "<C-U>"
+  elseif line:match("^%s+- %[[ x]%]%s*$") then
+    return "<C-D>"
+  elseif line:match("^- %[[ x]%]%s*$") then
+    return "<C-U>"
+  elseif line:match(":$") then
+    indent = "<C-T>"
+  end
+
+  for i = #lines, 1, -1 do
+    local line = lines[i]
+
+    if line:match("^$") then
+      return "<CR>"
+    end
+
+    local tasklist_marker = line:match("^%s*- %[[ x]%]%s")
+    if tasklist_marker then
+      return "<CR> <C-U>"..tasklist_marker..indent
+    end
+
+    local unordered_marker = line:match("^%s*[-*+]%s")
+    if unordered_marker then
+      return "<CR> <C-U>"..unordered_marker..indent
+    end
+
+    local ordered_marker = line:match("^%s*%d+%.%s")
+    if ordered_marker then
+      return "<CR> <C-U>"..ordered_marker..indent
+    end
+
+    if line:match("^%S") then
+      return "<CR>"
+    end
+  end
+  return "<CR>"
+end, { buffer = true, expr = true, desc = "Auto-formatting for the next line in Insert mode", })
+
 if not require("cwiki").get_config_value("inhibit_buffer_mappings") then
   -- change to general "Enter" action that is more context sensitive
   vim.keymap.set("n", "<CR>", "<Plug>(CwikiFollowLinkAction)", { buffer = true, })
+  vim.keymap.set("i", "<CR>", "<Plug>(CwikiNewlineAction)", { buffer = true, })
+  vim.keymap.set("n", "o", "A<Plug>(CwikiNewlineAction)", { buffer = true, })
+  vim.keymap.set("n", "O", "kA<Plug>(CwikiNewlineAction)", { buffer = true, })
 end
 
 vim.b[bufnr].cwiki = buffer_state

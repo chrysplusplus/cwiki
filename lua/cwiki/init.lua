@@ -27,6 +27,13 @@ local function init()
   if is_initialised() then return end
   CwikiGlobalState = {}
   CwikiGlobalState.config = require("cwiki.config").initialise_config()
+  CwikiGlobalState.namespace = vim.api.nvim_create_namespace("cwiki")
+end
+
+-- Return nvim api namespace
+local function ns()
+  if not is_initialised() then init() end
+  return CwikiGlobalState.namespace
 end
 
 -- Setup the configuration for the plugin
@@ -282,6 +289,7 @@ M.get_registered_wikis     = get_registered_wikis
 M.init                     = init
 M.is_initialised           = is_initialised
 M.load_wiki                = load_wiki
+M.ns                       = ns
 M.open_uri                 = open_uri
 M.path_from_uri            = path_from_uri
 M.read_yaml_header         = read_yaml_header

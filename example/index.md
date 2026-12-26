@@ -22,12 +22,16 @@ with a [bad link](nonsense://nothing_much)
 ## TODO LIST
 
 - [ ] initial position of cursor on title
+- [ ] text objects (sections and links, maybe?)
 - [ ] refactor registered wikis into map
 - [ ] format-expr
 - [ ] insert enter
+- [ ] ext marks
+- [ ] link navigation
 - [ ] open link:
   - [x] cwiki links
   - [ ] handle empty link_text case
+  - [ ] handler link anchors
 - [ ] features:
   - [ ] autotitle
   - [ ] autoauthor
