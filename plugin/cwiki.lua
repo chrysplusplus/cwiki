@@ -70,9 +70,8 @@ vim.api.nvim_create_autocmd({ "BufNewFile", "BufRead" }, {
     if file == "" then return end
     local wiki_path = vim.fs.root(file, ".cwiki/")
     if wiki_path then
-      local buffer_state = vim.b[e.buf].cwiki or {}
+      local buffer_state = require("cwiki").buffer_states(e.buf, { create = true })
       buffer_state.wiki_path = wiki_path
-      vim.b[e.buf].cwiki = buffer_state
 
       vim.o.filetype = "cwiki"
       vim.o.syntax = "markdown"

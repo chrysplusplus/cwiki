@@ -4,8 +4,7 @@
 -- License:    Public domain
 
 local bufnr = vim.api.nvim_get_current_buf()
--- eventually move to plugin storage; buffer storage is easier to read for now
-local buffer_state = vim.b[bufnr].cwiki or {}
+local buffer_state = require("cwiki").buffer_states(bufnr, { create = true })
 local ns = require("cwiki").ns()
 
 -- Functions
@@ -111,9 +110,6 @@ end
 local function remove_extmark(extmark)
   vim.api.nvim_buf_del_extmark(bufnr, ns, extmark.extid)
   buffer_state.extmarks[extmark.extid] = nil
-  -- unnecessary when changing to plugin storage; quirk of vim.b
-  vim.b[bufnr].cwiki = buffer_state
-  buffer = vim.b[bufnr].cwiki
 end
 
 -- Find the next valid header extmark in a traversal table, removing any
@@ -192,7 +188,6 @@ vim.keymap.set("n", "<Plug>(CwikiFollowLinkAction)", function ()
   local cwiki = require("cwiki")
   local link_text = vim.w.cwiki_link_under_cursor or cwiki.find_cursor_link_text()
   vim.w.cwiki_link_under_cursor = nil
-  local buffer_state = vim.b[bufnr].cwiki
   local uri = cwiki.uri_from_link_text(link_text, buffer_state.wiki_path)
   if uri then
     cwiki.open_uri(uri)
@@ -344,6 +339,4 @@ if not require("cwiki").get_config_value("inhibit_buffer_mappings") then
   vim.keymap.set("n", "]]", "<Plug>(CwikiGotoNextHeader)", { buffer = true, })
   vim.keymap.set("n", "[[", "<Plug>(CwikiGotoPrevHeader)", { buffer = true, })
 end
-
-vim.b[bufnr].cwiki = buffer_state
 

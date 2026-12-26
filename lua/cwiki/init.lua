@@ -28,6 +28,7 @@ local function init()
   CwikiGlobalState = {}
   CwikiGlobalState.config = require("cwiki.config").initialise_config()
   CwikiGlobalState.namespace = vim.api.nvim_create_namespace("cwiki")
+  CwikiGlobalState.buffer_states = {}
 end
 
 -- Return nvim api namespace
@@ -51,6 +52,18 @@ end
 local function get_config_value(value)
   if not is_initialised() then init() end
   return CwikiGlobalState.config:get(value)
+end
+
+-- Return the buffer_state for the received bufnr
+local function buffer_states(bufnr, flags)
+  if not is_initialised() then init() end
+  local flags = flags or {}
+  if flags.create then
+    CwikiGlobalState.buffer_states[bufnr] = CwikiGlobalState.buffer_states[bufnr] or {}
+    return CwikiGlobalState.buffer_states[bufnr]
+  else
+    return CwikiGlobalState.buffer_states[bufnr]
+  end
 end
 
 -- Register a wiki in the current nvim session, or return an error
@@ -282,6 +295,7 @@ end
 
 local M = {}
 
+M.buffer_states            = buffer_states
 M.find_cursor_link_text    = find_cursor_link_text
 M.find_wiki_datadir        = find_wiki_datadir
 M.get_config_value         = get_config_value
