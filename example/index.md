@@ -20,13 +20,19 @@ with a [bad link](nonsense://nothing_much)
 
 ## TODO LIST
 
-- [ ] change buffer storage to plugin buffer table storage
+- [x] change buffer storage to plugin buffer table storage
 - [x] initial position of cursor on title
 - [ ] text objects (sections and links, maybe?)
-- [ ] refactor registered wikis into map
-- [ ] format-expr
+- [x] refactor registered wikis into map
 - [x] insert enter:
-- [ ] ext marks
+- [x] ext marks
+- [ ] traversal:
+  - [ ] recursive ???
+  - [ ] get "skipped region" between end of first mark and start of second mark
+  - [ ] check "skipped region" for any missed marks (use get_text instead of
+    get_lines for this)
+  - [ ] if "skipped region" contains misses, traverse to those instead of the
+    discovered mark (be careful not to recursive check for skipped regions)
 - [x] link navigation:
   - [x] link next
   - [x] link prev
@@ -36,6 +42,9 @@ with a [bad link](nonsense://nothing_much)
   - [x] cwiki links
   - [ ] handle empty link_text case
   - [ ] handle link anchors
+- [ ] writing links:
+  - [ ] ctags storage
+  - [ ] omni-function completion for link pages and anchors
 - [ ] features:
   - [ ] autotitle
   - [ ] autoauthor
@@ -43,6 +52,7 @@ with a [bad link](nonsense://nothing_much)
   - [ ] spell
 - [ ] telescope integration
 - [ ] export to html, etc.
+- [ ] format-expr
 
 ## Tags Section
 
