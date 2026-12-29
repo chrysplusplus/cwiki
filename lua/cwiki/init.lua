@@ -27,7 +27,7 @@ local function init()
   if is_initialised() then return end
   CwikiGlobalState = {}
   CwikiGlobalState.config = require("cwiki.config").initialise_config()
-  CwikiGlobalState.namespace = vim.api.nvim_create_namespace("cwiki")
+  CwikiGlobalState.namespace = require("cwiki.marks").namespace()
   CwikiGlobalState.buffer_states = {}
 end
 
