@@ -16,6 +16,7 @@ local MarkType = enum {
 local function mark_new(type_, t)
   local t = t or {}
   t.type = type_
+  return t
 end
 
 -- Create mark data storage:
@@ -36,7 +37,7 @@ local function namespace()
   return _ns
 end
 
-local PAT_LINK          = "[[^]\n]*%]%(([^)\n]*)%)"
+local PAT_LINK          = "%[[^]\n]*%]%(([^)\n]*)%)"
 local PAT_LINK_AT_START = "^"..PAT_LINK
 
 -- Link predicate
@@ -101,9 +102,10 @@ end
 --  • reg_end_row (int): end row of region, 0-indexed, exclusive
 local function scan_marks_in_region(store, reg_start_row, reg_end_row)
   local bufnr = store and store.bufnr
+  if not bufnr or not vim.api.nvim_buf_is_loaded(bufnr) then return nil, "buffer is not loaded" end
+
   local ns = namespace()
   local discovered_marks = {}
-  if not bufnr or not vim.api.nvim_buf_is_loaded(bufnr) then return nil, "buffer is not loaded" end
 
   local lines = vim.api.nvim_buf_get_lines(bufnr, reg_start_row, reg_end_row, 0)
   for i,line in ipairs(lines) do
@@ -123,7 +125,7 @@ local function scan_marks_in_region(store, reg_start_row, reg_end_row)
     do -- discovering link marks
       local first, last = line:find(PAT_LINK)
       while first do
-        local existing_extids = vim.api.nvim_buf_get_extmarks(bufnr, ns, {row,0}, {row,0}, {})
+        local existing_extids = vim.api.nvim_buf_get_extmarks(bufnr, ns, {row, first - 1}, {row, first - 1}, {})
         if #existing_extids == 0 then
           local extid = vim.api.nvim_buf_set_extmark(bufnr, ns, row, first - 1, { end_row = row, end_col = last - 1, })
           store.data[extid] = mark_new(MarkType.Link)
@@ -154,11 +156,12 @@ M.PAT_LINK_AT_START        = PAT_LINK_AT_START
 M.MarkType = MarkType
 
 M.heading_level_from_marker = heading_level_from_marker
+M.mark_new                  = mark_new
+M.mark_store_new            = mark_store_new
 M.namespace                 = namespace
+M.scan_marks_in_region      = scan_marks_in_region
 M.valid_heading_p           = valid_heading_p
 M.valid_link_p              = valid_link_p
-M.mark_new = mark_new
-M.mark_store_new = mark_store_new
 
 return M
 
