@@ -149,12 +149,17 @@ end
 -- Parameters:
 --  • store (mark store): see mark_store_new()
 --  • pos {int, int}: row and col in an array, both 0-indexed
-local function next_mark(store, pos)
+--  • flags (table?):
+--    • reverse (bool): Reverse search direction; default false
+local function next_mark(store, pos, flags)
+  local flags = flags or {}
+  local search_end = flags.reverse and {0,0} or {-1,-1}
+
   local bufnr = store and store.bufnr
   if not bufnr or not vim.api.nvim_buf_is_loaded(bufnr) then return nil end
 
   local ns = namespace()
-  local first, second = unpack(vim.api.nvim_buf_get_extmarks(bufnr, ns, pos, -1, { limit = 2 }))
+  local first, second = unpack(vim.api.nvim_buf_get_extmarks(bufnr, ns, pos, search_end, { limit = 2 }))
   if not first then return nil end
 
   local id
@@ -172,6 +177,7 @@ local function next_mark(store, pos)
   if not pos then return nil end
 
   local mark = store.data[id]
+
   if not mark then return nil end
   return pos, mark
 end
@@ -179,6 +185,12 @@ end
 -- Iterator: on each step, return the result of next_mark
 local function iter_marks(store, start_pos)
   return next_mark, store, start_pos
+end
+
+-- Iterator: on each step, return the result of next_mark with the reverse flag
+-- set
+local function iter_marks_reverse(store, start_pos)
+  return function(store, start_pos) return next_mark(store, start_pos, { reverse = true }) end, store, start_pos
 end
 
 -- Return heading text pointed to by the mark with the received id
@@ -270,6 +282,7 @@ M.find_heading_text_at_mark  = find_heading_text_at_mark
 M.find_link_text_at_mark     = find_link_text_at_mark
 M.heading_level_from_marker  = heading_level_from_marker
 M.iter_marks                 = iter_marks
+M.iter_marks_reverse         = iter_marks_reverse
 M.mark_new                   = mark_new
 M.mark_store_new             = mark_store_new
 M.namespace                  = namespace

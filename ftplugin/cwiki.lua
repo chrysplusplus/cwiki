@@ -213,18 +213,36 @@ vim.keymap.set("n", "<Plug>(CwikiGotoNextLink)", function()
 
 end, { buffer = true, desc = "Move cursor to next link" })
 
--- vim.keymap.set("n", "<Plug>(CwikiGotoPrevLink)", function ()
---   local linenr, colnrz = unpack(vim.api.nvim_win_get_cursor(0))
---   -- step back to the last col of previous row if col is 0
---   local prev_ext_tpls = vim.api.nvim_buf_get_extmarks(bufnr, ns, colnrz ~= 0 and { linenr - 1, colnrz - 1 } or { linenr - 2, -1 }, 0, { details = true })
---   for tpl in require("cwiki.util").elements_of(prev_ext_tpls) do
---     local extmark = expand_extmark(unpack(tpl))
---     if extmark.type == "link" and is_link_extmark_valid(extmark) then
---       vim.api.nvim_win_set_cursor(0, {extmark.row + 1, extmark.col })
---       break
---     elseif extmark.type == "link" then remove_extmark(extmark) end
---   end
--- end, { buffer = true, desc = "Move cursor to prev link" })
+vim.keymap.set("n", "<Plug>(CwikiGotoPrevLink)", function()
+  local marks = require("cwiki.marks")
+  local store = buffer_state.marks
+  local linenr, col = unpack(vim.api.nvim_win_get_cursor(0))
+  local row = linenr - 1
+
+  marks.remove_used_marks(store)
+
+  local link_pos
+  for pos,m in marks.iter_marks_reverse(store, {row,col}) do
+    if m.type == marks.MarkType.Link then
+      link_pos = pos
+      break
+    end
+  end
+
+  local rescan_end_row = link_pos and link_pos[1] or -1
+  for _,pos_m in require("cwiki.util").ipairs_reverse(marks.scan_marks_in_region(store, row, rescan_end_row)) do
+    local pos, m = unpack(pos_m)
+    if m.type == marks.MarkType.Link then
+      link_pos = pos
+      break
+    end
+  end
+
+  if link_pos then
+    vim.api.nvim_win_set_cursor(0, {link_pos[1]+1,link_pos[2]})
+  end
+
+end, { buffer = true, desc = "Move cursor to previous link" })
 
 -- vim.keymap.set("n", "<Plug>(CwikiGotoNextHeader)", function()
 --   local linenr, colnrz = unpack(vim.api.nvim_win_get_cursor(0))
@@ -267,7 +285,7 @@ if not require("cwiki").get_config_value("inhibit_buffer_mappings") then
 
   vim.keymap.set("n", "gg", "<Plug>(CwikiGotoTitle)", { buffer = true, })
   vim.keymap.set("n", "]#", "<Plug>(CwikiGotoNextLink)", { buffer = true, })
-  -- vim.keymap.set("n", "[#", "<Plug>(CwikiGotoPrevLink)", { buffer = true, })
+  vim.keymap.set("n", "[#", "<Plug>(CwikiGotoPrevLink)", { buffer = true, })
   -- vim.keymap.set("n", "]]", "<Plug>(CwikiGotoNextHeader)", { buffer = true, })
   -- vim.keymap.set("n", "[[", "<Plug>(CwikiGotoPrevHeader)", { buffer = true, })
 end
