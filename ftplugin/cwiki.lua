@@ -302,6 +302,43 @@ vim.keymap.set("n", "<Plug>(CwikiGotoPrevHeading)", function ()
   end
 end, { buffer = true, desc = "Move cursor to previous heading" })
 
+vim.keymap.set("n", "<Plug>(CwikiGotoNextSibling)", function ()
+  local marks = require("cwiki.marks")
+  local store = buffer_state.marks
+  local linenr, col = unpack(vim.api.nvim_win_get_cursor(0))
+  local row = linenr - 1
+
+  marks.remove_used_marks(store)
+
+  local first, second = unpack(vim.api.nvim_buf_get_lines(bufnr, row, row + 2, 0))
+  if not first or not second then return end
+
+  local match_len, marker = marks.valid_heading_p(first .. "\n" .. second)
+  if not match_len then return end
+  local heading_level = marks.heading_level_from_marker(marker)
+
+  local heading_pos
+  for pos,m in marks.iter_marks(store, {row,col}) do
+    if heading_level_p(store, m, heading_level) then
+      heading_pos = pos
+      break
+    end
+  end
+
+  local rescan_end_row = heading_pos and heading_pos[1] or -1
+  for _,pos_m in ipairs(marks.scan_marks_in_region(store, row, rescan_end_row)) do
+    local pos, m = unpack(pos_m)
+    if heading_level_p(store, m, heading_level) then
+      heading_pos = pos
+      break
+    end
+  end
+
+  if heading_pos then
+    vim.api.nvim_win_set_cursor(0, {heading_pos[1]+1,heading_pos[2]})
+  end
+end, { buffer = true, desc = "Move cursor to next sibling heading" })
+
 if not require("cwiki").get_config_value("inhibit_buffer_mappings") then
   vim.keymap.set("n", "<CR>", "<Plug>(CwikiSelectAction)", { buffer = true, })
   vim.keymap.set("i", "<CR>", "<Plug>(CwikiNewlineAction)", { buffer = true, })
@@ -313,5 +350,7 @@ if not require("cwiki").get_config_value("inhibit_buffer_mappings") then
   vim.keymap.set("n", "[#", "<Plug>(CwikiGotoPrevLink)", { buffer = true, })
   vim.keymap.set("n", "]]", "<Plug>(CwikiGotoNextHeading)", { buffer = true, })
   vim.keymap.set("n", "[[", "<Plug>(CwikiGotoPrevHeading)", { buffer = true, })
+  vim.keymap.set("n", "]u", "<Plug>(CwikiGotoNextSibling)", { buffer = true, })
+  -- vim.keymap.set("n", "[u", "<Plug>(CwikiGotoPrevSibling)", { buffer = true, })
 end
 
