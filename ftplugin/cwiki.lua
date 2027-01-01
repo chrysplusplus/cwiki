@@ -14,8 +14,15 @@ local function read_yaml_header_from_buffer()
   return require("cwiki").read_yaml_header(table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, 0), "\n"))
 end
 
+local function heading_level_p(store, mark, level)
+  local marks = require("cwiki.marks")
+  return mark.type == marks.MarkType.Heading and marks.find_heading_level_at_mark(store, mark.id) == level
+end
+
+local title_heading_p = function(store, mark) return heading_level_p(store, mark, 1) end
+
 -- Initialisation steps
-do -- load wiki data
+do -- load wiki data and page type
   -- buffer_state.wiki_path is typically set by the bufread autocmd
   local wiki, err = require("cwiki").load_wiki{ path = buffer_state.wiki_path }
   if err then
@@ -23,9 +30,7 @@ do -- load wiki data
   else
     buffer_state.wiki = wiki
   end
-end
 
-do -- page type
   local page_type = wiki.pages[vim.api.nvim_buf_get_name(bufnr)]
   buffer_state.page_type = page_type and page_type.type or CWIKI_PAGE_TYPE_NORMAL
 end
@@ -39,14 +44,22 @@ do -- read page data
   end
 end
 
-do -- marks scans
+do -- marks scan
   vim.api.nvim_buf_clear_namespace(bufnr, ns, 0, -1)
   local marks = require("cwiki.marks")
   buffer_state.marks = marks.mark_store_new(bufnr)
-  local discovered = marks.scan_marks_in_region(buffer_state.marks, 0, -1)
+  marks.scan_marks_in_region(buffer_state.marks, 0, -1)
 end
 
 do -- goto title heading, if it exists
+  local title_pos = {0,0}
+  for pos,m in require("cwiki.marks").iter_marks(buffer_state.marks, {0,0}) do
+    if title_heading_p(buffer_state.marks, m) then
+      title_pos = pos
+      break
+    end
+  end
+  vim.api.nvim_win_set_cursor(0, {title_pos[1]+1,title_pos[2]})
 end
 
 -- Autocommands
@@ -136,7 +149,9 @@ vim.keymap.set("n", "<Plug>(CwikiSelectAction)", function ()
   end
 end, { buffer = true, expr = true, desc = "Context-sensitive selection mapping" })
 
--- vim.keymap.set("n", "<Plug>(CwikiGotoTitle)", goto_title_header, { buffer = true, desc = "Move cursor to title" })
+vim.keymap.set("n", "<Plug>(CwikiGotoTitle)", function ()
+  local marks = require("cwiki.marks")
+  local store = buffer_state.marks
 
 -- vim.keymap.set("n", "<Plug>(CwikiGotoNextLink)", function ()
 --   local linenr, colnrz = unpack(vim.api.nvim_win_get_cursor(0))
@@ -149,6 +164,34 @@ end, { buffer = true, expr = true, desc = "Context-sensitive selection mapping" 
 --     elseif extmark.type == "link" then remove_extmark(extmark) end
 --   end
 -- end, { buffer = true, desc = "Move cursor to next link" })
+  marks.remove_used_marks(store)
+
+  local title_mark, title_pos
+  for pos,m in marks.iter_marks(store, {0,0}) do
+    if title_heading_p(store, m) then
+      title_mark = m
+      title_pos = pos
+      break
+    end
+  end
+
+  local rescan_end_row = title_pos and title_pos[1] or -1
+  for _,pos_m in ipairs(marks.scan_marks_in_region(store, 0, rescan_end_row)) do
+    local pos, m = unpack(pos_m)
+    if title_heading_p(store, m) then
+      title_mark = m
+      title_pos = pos
+      break
+    end
+  end
+
+  if not title_mark then
+    return vim.api.nvim_win_set_cursor(0, {1,0})
+  else
+    local row, col = unpack(title_pos)
+    return vim.api.nvim_win_set_cursor(0, {row+1,col})
+  end
+end, { buffer = true, desc = "Move cursor to title" })
 
 -- vim.keymap.set("n", "<Plug>(CwikiGotoPrevLink)", function ()
 --   local linenr, colnrz = unpack(vim.api.nvim_win_get_cursor(0))
@@ -202,8 +245,8 @@ if not require("cwiki").get_config_value("inhibit_buffer_mappings") then
   vim.keymap.set("n", "o", "A<Plug>(CwikiNewlineAction)", { buffer = true, })
   vim.keymap.set("n", "O", "kA<Plug>(CwikiNewlineAction)", { buffer = true, })
 
-  -- vim.keymap.set("n", "gg", "<Plug>(CwikiGotoTitle)", { buffer = true, })
   -- vim.keymap.set("n", "]#", "<Plug>(CwikiGotoNextLink)", { buffer = true, })
+  vim.keymap.set("n", "gg", "<Plug>(CwikiGotoTitle)", { buffer = true, })
   -- vim.keymap.set("n", "[#", "<Plug>(CwikiGotoPrevLink)", { buffer = true, })
   -- vim.keymap.set("n", "]]", "<Plug>(CwikiGotoNextHeader)", { buffer = true, })
   -- vim.keymap.set("n", "[[", "<Plug>(CwikiGotoPrevHeader)", { buffer = true, })
