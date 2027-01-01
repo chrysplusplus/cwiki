@@ -72,6 +72,14 @@ do -- goto title heading, if it exists
   vim.api.nvim_win_set_cursor(0, {title_pos[1]+1,title_pos[2]})
 end
 
+-- generate buffer contents for virtual buffers
+if buffer_state.page_type == CWIKI_PAGE_TYPE_VIRTUAL then
+  vim.bo[bufnr].buftype = "nowrite"
+  vim.cmd("%delete_")
+
+  buffer_state.generate_cmd = buffer_state.wiki.pages[vim.api.nvim_buf_get_name(bufnr)].generate
+end
+
 -- Autocommands
 local augroup = vim.api.nvim_create_augroup("cwiki", { clear = false })
 
