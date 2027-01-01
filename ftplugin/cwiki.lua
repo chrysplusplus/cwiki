@@ -14,12 +14,22 @@ local function read_yaml_header_from_buffer()
   return require("cwiki").read_yaml_header(table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, 0), "\n"))
 end
 
-local function heading_level_p(store, mark, level)
+local function heading_level_eq_p(store, mark, level)
   local marks = require("cwiki.marks")
   return mark.type == marks.MarkType.Heading and marks.find_heading_level_at_mark(store, mark.id) == level
 end
 
-local title_heading_p = function(store, mark) return heading_level_p(store, mark, 1) end
+local function heading_level_le_p(store, mark, level)
+  local marks = require("cwiki.marks")
+  return mark.type == marks.MarkType.Heading and marks.find_heading_level_at_mark(store, mark.id) <= level
+end
+
+local function heading_level_lt_p(store, mark, level)
+  local marks = require("cwiki.marks")
+  return mark.type == marks.MarkType.Heading and marks.find_heading_level_at_mark(store, mark.id) < level
+end
+
+local title_heading_p = function(store, mark) return heading_level_eq_p(store, mark, 1) end
 
 -- Initialisation steps
 do -- load wiki data and page type
@@ -228,8 +238,8 @@ vim.keymap.set("n", "<Plug>(CwikiGotoPrevLink)", function()
     end
   end
 
-  local rescan_end_row = link_pos and link_pos[1] or -1
-  for _,pos_m in require("cwiki.util").ipairs_reverse(marks.scan_marks_in_region(store, row, rescan_end_row)) do
+  local rescan_start_row  = link_pos and link_pos[1] or 0
+  for _,pos_m in require("cwiki.util").ipairs_reverse(marks.scan_marks_in_region(store, rescan_start_row, row)) do
     local pos, m = unpack(pos_m)
     if m.type == marks.MarkType.Link then
       link_pos = pos
@@ -288,8 +298,8 @@ vim.keymap.set("n", "<Plug>(CwikiGotoPrevHeading)", function ()
     end
   end
 
-  local rescan_end_row = heading_pos and heading_pos[1] or -1
-  for _,pos_m in require("cwiki.util").ipairs_reverse(marks.scan_marks_in_region(store, row, rescan_end_row)) do
+  local rescan_start_row = heading_pos and heading_pos[1] or 0
+  for _,pos_m in require("cwiki.util").ipairs_reverse(marks.scan_marks_in_region(store, rescan_start_row, row)) do
     local pos, m = unpack(pos_m)
     if m.type == marks.MarkType.Heading then
       heading_pos = pos
@@ -319,7 +329,7 @@ vim.keymap.set("n", "<Plug>(CwikiGotoNextSibling)", function ()
 
   local heading_pos
   for pos,m in marks.iter_marks(store, {row,col}) do
-    if heading_level_p(store, m, heading_level) then
+    if heading_level_le_p(store, m, heading_level) then
       heading_pos = pos
       break
     end
@@ -328,7 +338,7 @@ vim.keymap.set("n", "<Plug>(CwikiGotoNextSibling)", function ()
   local rescan_end_row = heading_pos and heading_pos[1] or -1
   for _,pos_m in ipairs(marks.scan_marks_in_region(store, row, rescan_end_row)) do
     local pos, m = unpack(pos_m)
-    if heading_level_p(store, m, heading_level) then
+    if heading_level_le_p(store, m, heading_level) then
       heading_pos = pos
       break
     end
@@ -339,18 +349,132 @@ vim.keymap.set("n", "<Plug>(CwikiGotoNextSibling)", function ()
   end
 end, { buffer = true, desc = "Move cursor to next sibling heading" })
 
+vim.keymap.set("n", "<Plug>(CwikiGotoPrevSibling)", function ()
+  local marks = require("cwiki.marks")
+  local store = buffer_state.marks
+  local linenr, col = unpack(vim.api.nvim_win_get_cursor(0))
+  local row = linenr - 1
+
+  marks.remove_used_marks(store)
+
+  local first, second = unpack(vim.api.nvim_buf_get_lines(bufnr, row, row + 2, 0))
+  if not first or not second then return end
+
+  local match_len, marker = marks.valid_heading_p(first .. "\n" .. second)
+  if not match_len then return end
+  local heading_level = marks.heading_level_from_marker(marker)
+
+  local heading_pos
+  for pos,m in marks.iter_marks_reverse(store, {row,col}) do
+    if heading_level_le_p(store, m, heading_level) then
+      heading_pos = pos
+      break
+    end
+  end
+
+  local rescan_start_row = heading_pos and heading_pos[1] or 0
+  for _,pos_m in require("cwiki.util").ipairs_reverse(marks.scan_marks_in_region(store, rescan_start_row, row)) do
+    local pos, m = unpack(pos_m)
+    if heading_level_le_p(store, m, heading_level) then
+      heading_pos = pos
+      break
+    end
+  end
+
+  if heading_pos then
+    vim.api.nvim_win_set_cursor(0, {heading_pos[1]+1,heading_pos[2]})
+  end
+end, { buffer = true, desc = "move cursor to previous sibling heading" })
+
+vim.keymap.set("n", "<Plug>(CwikiGotoNextParent)", function ()
+  local marks = require("cwiki.marks")
+  local store = buffer_state.marks
+  local linenr, col = unpack(vim.api.nvim_win_get_cursor(0))
+  local row = linenr - 1
+
+  marks.remove_used_marks(store)
+
+  local first, second = unpack(vim.api.nvim_buf_get_lines(bufnr, row, row + 2, 0))
+  if not first or not second then return end
+
+  local match_len, marker = marks.valid_heading_p(first .. "\n" .. second)
+  if not match_len then return end
+  local heading_level = marks.heading_level_from_marker(marker)
+
+  local heading_pos
+  for pos,m in marks.iter_marks(store, {row,col}) do
+    if heading_level_lt_p(store, m, heading_level) then
+      heading_pos = pos
+      break
+    end
+  end
+
+  local rescan_end_row = heading_pos and heading_pos[1] or -1
+  for _,pos_m in ipairs(marks.scan_marks_in_region(store, row, rescan_end_row)) do
+    local pos, m = unpack(pos_m)
+    if heading_level_lt_p(store, m, heading_level) then
+      heading_pos = pos
+      break
+    end
+  end
+
+  if heading_pos then
+    vim.api.nvim_win_set_cursor(0, {heading_pos[1]+1,heading_pos[2]})
+  end
+end, { buffer = true, desc = "Move cursor to next parent heading" })
+
+vim.keymap.set("n", "<Plug>(CwikiGotoPrevParent)", function ()
+  local marks = require("cwiki.marks")
+  local store = buffer_state.marks
+  local linenr, col = unpack(vim.api.nvim_win_get_cursor(0))
+  local row = linenr - 1
+
+  marks.remove_used_marks(store)
+
+  local first, second = unpack(vim.api.nvim_buf_get_lines(bufnr, row, row + 2, 0))
+  if not first or not second then return end
+
+  local match_len, marker = marks.valid_heading_p(first .. "\n" .. second)
+  if not match_len then return end
+  local heading_level = marks.heading_level_from_marker(marker)
+
+  local heading_pos
+  for pos,m in marks.iter_marks_reverse(store, {row,col}) do
+    if heading_level_lt_p(store, m, heading_level) then
+      heading_pos = pos
+      break
+    end
+  end
+
+  local rescan_start_row = heading_pos and heading_pos[1] or 0
+  for _,pos_m in require("cwiki.util").ipairs_reverse(marks.scan_marks_in_region(store, rescan_start_row, row)) do
+    local pos, m = unpack(pos_m)
+    if heading_level_lt_p(store, m, heading_level) then
+      heading_pos = pos
+      break
+    end
+  end
+
+  if heading_pos then
+    vim.api.nvim_win_set_cursor(0, {heading_pos[1]+1,heading_pos[2]})
+  end
+end, { buffer = true, desc = "move cursor to previous parent heading" })
+
 if not require("cwiki").get_config_value("inhibit_buffer_mappings") then
   vim.keymap.set("n", "<CR>", "<Plug>(CwikiSelectAction)", { buffer = true, })
   vim.keymap.set("i", "<CR>", "<Plug>(CwikiNewlineAction)", { buffer = true, })
   vim.keymap.set("n", "o", "A<Plug>(CwikiNewlineAction)", { buffer = true, })
-  vim.keymap.set("n", "O", "kA<Plug>(CwikiNewlineAction)", { buffer = true, })
+  vim.keymap.set("n", "O", "kA<Plug>(CwikiNewlineAction)", { buffer = true, }) -- technically won't work for the first line in the buffer
 
-  vim.keymap.set("n", "gg", "<Plug>(CwikiGotoTitle)", { buffer = true, })
   vim.keymap.set("n", "]#", "<Plug>(CwikiGotoNextLink)", { buffer = true, })
   vim.keymap.set("n", "[#", "<Plug>(CwikiGotoPrevLink)", { buffer = true, })
+
+  vim.keymap.set("n", "gg", "<Plug>(CwikiGotoTitle)", { buffer = true, })
   vim.keymap.set("n", "]]", "<Plug>(CwikiGotoNextHeading)", { buffer = true, })
   vim.keymap.set("n", "[[", "<Plug>(CwikiGotoPrevHeading)", { buffer = true, })
-  vim.keymap.set("n", "]u", "<Plug>(CwikiGotoNextSibling)", { buffer = true, })
-  -- vim.keymap.set("n", "[u", "<Plug>(CwikiGotoPrevSibling)", { buffer = true, })
+  vim.keymap.set("n", "]=", "<Plug>(CwikiGotoNextSibling)", { buffer = true, })
+  vim.keymap.set("n", "[=", "<Plug>(CwikiGotoPrevSibling)", { buffer = true, })
+  vim.keymap.set("n", "]u", "<Plug>(CwikiGotoNextParent)", { buffer = true, })
+  vim.keymap.set("n", "[u", "<Plug>(CwikiGotoPrevParent)", { buffer = true, })
 end
 
